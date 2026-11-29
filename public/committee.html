@@ -382,7 +382,9 @@
         <div class="resident-photo">
           ${r.photoUrl
             ? `<img src="${r.photoUrl}" alt="${r.firstName}" loading="lazy"/>`
-            : `<div class="no-photo">👤</div>`}
+            : (r.uploadedToPanel
+                ? `<div class="no-photo" style="flex-direction:column;gap:6px;font-size:13px;color:#16a34a;text-align:center;padding:0 10px;"><span style="font-size:34px;">✅</span>הפנים נמצאות בפנל<br><span style="color:#888;font-size:11px;">התמונה נמחקה מהשרת לאחר ההעלאה</span></div>`
+                : `<div class="no-photo">👤</div>`)}
         </div>
         <div class="resident-info">
           <div class="resident-name">${r.firstName} ${r.lastName}</div>

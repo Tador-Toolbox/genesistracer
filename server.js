@@ -1404,6 +1404,26 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
+// Once a face is on the panel the photo isn't kept: delete it from Cloudinary and from the record.
+// (Re-uploading later — second entrance / panel replacement — needs a new photo; Oren approved this 29.11.2026.)
+async function purgeResidentPhotoAfterUpload(database, resident) {
+  try {
+    const url = String((resident && resident.photoUrl) || '');
+    const m = url.match(/\/(genesistracer-residents\/[^./?]+)/);
+    let cl = null;
+    if (m) { try { cl = (await cloudinary.uploader.destroy(m[1], { resource_type: 'image' })).result; } catch (e) { cl = 'error: ' + e.message; } }
+    if (m && cl !== 'ok' && cl !== 'not found') {
+      PHOTO_DELETE_LOG.unshift({ at: new Date().toISOString(), kind: 'after_upload', residentId: String(resident._id), result: 'error', cloudinary: cl });
+      return false;
+    }
+    await database.collection('residents').updateOne({ _id: resident._id }, { $unset: { photoUrl: '' }, $set: { photoDeletedAt: new Date(), photoDeletedReason: 'uploaded_to_panel' } });
+    PHOTO_DELETE_LOG.unshift({ at: new Date().toISOString(), kind: 'after_upload', residentId: String(resident._id),
+      name: ((resident.firstName || '') + ' ' + (resident.lastName || '')).trim(), result: 'deleted', publicId: m ? m[1] : null, cloudinary: cl });
+    if (PHOTO_DELETE_LOG.length > 200) PHOTO_DELETE_LOG.length = 200;
+    return true;
+  } catch (e) { console.error('purgeResidentPhotoAfterUpload:', e.message); return false; }
+}
+
 // When a resident leaves (approved עדכון דייר): find their face-registration record in the building
 // (same full name, same apartment if the record has one) and delete the photo from Cloudinary.
 // Same name twice → nothing is deleted ('ambiguous'). Every result is kept in PHOTO_DELETE_LOG (debug route below).
@@ -5251,12 +5271,14 @@ async function runUploadFacesJob(jobId, buildingCode, building, residentIds, pan
         job.skipped++; job.done++;
         // Still mark as uploaded since they're already there
         await database.collection('residents').updateOne({ _id: r._id }, { $set: { uploadedToPanel: true, uploadedAt: new Date(), status: 'approved' } });
+        await purgeResidentPhotoAfterUpload(database, r);
         continue;
       }
       await uploadFaceToPanel(host, port, token, name, r.photoUrl);
       console.log(`📤 [upload-faces]   ✅ ${name}: uploaded`);
       // Mark as uploaded in DB
       await database.collection('residents').updateOne({ _id: r._id }, { $set: { uploadedToPanel: true, uploadedAt: new Date(), status: 'approved' } });
+      await purgeResidentPhotoAfterUpload(database, r);
       job.results.push({ id: r._id, name, success: true });
       job.uploaded++;
     } catch (e) {
@@ -5312,6 +5334,7 @@ async function autoUploadResidentToPanel(residentId, building) {
       regUp(`🔓 auto-upload: ${name} already on panel`);
       await database.collection('residents').updateOne({ _id: resident._id },
         { $set: { uploadedToPanel: true, uploadedAt: new Date(), status: 'approved' } });
+      await purgeResidentPhotoAfterUpload(database, resident);
       return true;
     }
 
@@ -5319,6 +5342,7 @@ async function autoUploadResidentToPanel(residentId, building) {
     await database.collection('residents').updateOne({ _id: resident._id },
       { $set: { uploadedToPanel: true, uploadedAt: new Date(), status: 'approved' } });
     regUp(`🔓 auto-upload: ✅ ${name} uploaded to panel ${host}:${port}`);
+    regUp('🔓 auto-upload: photo removed from server: ' + await purgeResidentPhotoAfterUpload(database, resident));
     return true;
   } catch (e) {
     regUp(`🔓 auto-upload: ❌ ${e.message}`);
