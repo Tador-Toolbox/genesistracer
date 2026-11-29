@@ -5365,6 +5365,34 @@ async function resolvePanelAddress(cleanMac) {
   return ip && port ? `${ip}:${port}` : null;
 }
 
+// Retry job (every 15 min): automatic-mode residents with a photo that never reached the panel.
+// Main panel only (building.mac), same as the first attempt. Max 30 per run; each try is in register-debug.
+let FACE_RETRY_RUNNING = false;
+async function retryPendingFaceUploads() {
+  if (FACE_RETRY_RUNNING) return;
+  FACE_RETRY_RUNNING = true;
+  try {
+    const database = await require('./db').connectDB();
+    const pending = await database.collection('residents').find({
+      status: 'approved', uploadedToPanel: { $ne: true }, photoUrl: { $exists: true, $ne: null }, selfRegistered: true,
+    }).sort({ registeredAt: 1 }).limit(30).toArray();
+    if (!pending.length) return;
+    const buildings = {};
+    for (const r of pending) {
+      if (!(r.buildingCode in buildings)) buildings[r.buildingCode] = await database.collection('buildings').findOne({ buildingCode: r.buildingCode });
+      const b = buildings[r.buildingCode];
+      const mode = b ? (b.registrationMode || (b.openRegistration ? 'committee' : 'whitelist')) : null;
+      if (!b || !['list', 'open'].includes(mode)) continue;   // only automatic modes
+      if (b._offline) continue;                              // panel already failed this run → skip its other residents
+      await database.collection('residents').updateOne({ _id: r._id }, { $inc: { uploadRetries: 1 }, $set: { lastUploadRetryAt: new Date() } });
+      const ok = await autoUploadResidentToPanel(r._id, b);
+      regLog({ step: 'retry_upload', buildingCode: r.buildingCode, residentId: String(r._id), name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), retries: (r.uploadRetries || 0) + 1, reachedPanel: ok });
+      if (!ok) b._offline = true;
+    }
+  } catch (e) { console.error('retryPendingFaceUploads:', e.message); }
+  finally { FACE_RETRY_RUNNING = false; }
+}
+
 // Same as resolvePanelAddress but reports which step failed (used by face auto-upload + register-debug).
 // forceRelogin: drop the cached NexHome token of the chosen account first (stale/kicked session).
 async function resolvePanelAddressDetailed(cleanMac, forceRelogin) {
@@ -6938,6 +6966,11 @@ app.listen(PORT, () => {
   }
   setTimeout(backupTick, 60 * 1000);            // first check ~1 min after boot
   setInterval(backupTick, 60 * 60 * 1000);      // then hourly
+
+  // Face auto-upload retry: residents who registered in an automatic mode ('list' / 'open') while the panel
+  // was offline (photo saved, not on the panel yet) are retried every 15 minutes until the panel is back.
+  setTimeout(retryPendingFaceUploads, 3 * 60 * 1000);
+  setInterval(retryPendingFaceUploads, 15 * 60 * 1000);
 
   // Keep-alive: ping עצמי כל 10 דקות כדי למנוע שינה ב-Render Free
   const APP_URL = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
