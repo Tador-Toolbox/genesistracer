@@ -5365,8 +5365,9 @@ async function resolvePanelAddress(cleanMac) {
   return ip && port ? `${ip}:${port}` : null;
 }
 
-// Retry job (every 15 min): automatic-mode residents with a photo that never reached the panel.
-// Main panel only (building.mac), same as the first attempt. Max 30 per run; each try is in register-debug.
+// Retry job (hourly): automatic-mode residents with a photo that never reached the panel.
+// Main panel only (building.mac), same as the first attempt. Gives up 7 days after registration
+// (then upload is manual from the committee portal). Max 30 per run; each try is in register-debug.
 let FACE_RETRY_RUNNING = false;
 async function retryPendingFaceUploads() {
   if (FACE_RETRY_RUNNING) return;
@@ -5375,6 +5376,7 @@ async function retryPendingFaceUploads() {
     const database = await require('./db').connectDB();
     const pending = await database.collection('residents').find({
       status: 'approved', uploadedToPanel: { $ne: true }, photoUrl: { $exists: true, $ne: null }, selfRegistered: true,
+      registeredAt: { $gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) },
     }).sort({ registeredAt: 1 }).limit(30).toArray();
     if (!pending.length) return;
     const buildings = {};
@@ -6968,9 +6970,9 @@ app.listen(PORT, () => {
   setInterval(backupTick, 60 * 60 * 1000);      // then hourly
 
   // Face auto-upload retry: residents who registered in an automatic mode ('list' / 'open') while the panel
-  // was offline (photo saved, not on the panel yet) are retried every 15 minutes until the panel is back.
+  // was offline (photo saved, not on the panel yet) are retried every hour, for up to 7 days.
   setTimeout(retryPendingFaceUploads, 3 * 60 * 1000);
-  setInterval(retryPendingFaceUploads, 15 * 60 * 1000);
+  setInterval(retryPendingFaceUploads, 60 * 60 * 1000);
 
   // Keep-alive: ping עצמי כל 10 דקות כדי למנוע שינה ב-Render Free
   const APP_URL = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
