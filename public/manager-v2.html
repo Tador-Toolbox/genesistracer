@@ -1984,6 +1984,8 @@
       put('s4Mac', document.getElementById('nhMac').value);
       put('s4Acct', document.getElementById('nhAcct').value);
       put('s4Addr', document.getElementById('nhAddr').value);
+      const ty = document.getElementById('s4Type');
+      if (ty && !ty.value) ty.value = v2GuessPanelType(document.getElementById('s4Acct').value);
     }
     async function v2S4Assign() {
       v2S4Sync();
@@ -2043,7 +2045,7 @@
       const t4 = document.getElementById('s4Tech').value || document.getElementById('nhTech').value;
       const st = document.getElementById('s5Tech');
       if (!st.value && t4 && t4 !== '__new__' && [...st.options].some(o => o.value === t4)) st.value = t4;
-      const ty = document.getElementById('s5Type'); if (!ty.value) ty.value = document.getElementById('s4Type').value;
+      const ty = document.getElementById('s5Type'); if (!ty.value) ty.value = document.getElementById('s4Type').value || v2GuessPanelType(document.getElementById('s5Acct').value || document.getElementById('s4Acct').value);
       const put = (id, v) => { const el = document.getElementById(id); if (el && !el.value && v) el.value = v; };
       put('s5Mac', document.getElementById('s4Mac').value || document.getElementById('nhMac').value);
       put('s5Addr', document.getElementById('s4Addr').value || document.getElementById('nhAddr').value);
@@ -2127,8 +2129,42 @@
       if (!/^[0-9A-F]{12}$/.test(mac)) { out.innerHTML = v2MacErr(mac); return; }
       const btn = document.getElementById('nhBtn'); btn.disabled = true;
       out.innerHTML = '⏳ פותח ב-NexHome…';
+      window._lastNh = null;
       out.innerHTML = await v2NexhomeOpen(name, address, mac);
+      // NexHome OK → attach the panel to the technician right away (= step 4), panel type guessed from the account name.
+      const t = document.getElementById('nhTech').value;
+      if (window._lastNh && window._lastNh.success && t && t !== '__new__') {
+        const opt = document.getElementById('nhTech').selectedOptions[0];
+        const techName = opt ? (opt.getAttribute('data-name') || '') : '';
+        const acct = document.getElementById('nhAcct').value.trim();
+        out.innerHTML += '<div style="margin-top:8px;">⏳ משייך את הפנל לטכנאי…</div>';
+        const html = await v2AttachPanelToTech(t, techName, mac, acct, address, v2GuessPanelType(acct));
+        out.innerHTML = out.innerHTML.replace('<div style="margin-top:8px;">⏳ משייך את הפנל לטכנאי…</div>', '<div style="margin-top:8px;">' + html + '</div>');
+        try { v2S4Sync(); } catch (e) {}
+      }
       btn.disabled = false;
+    }
+    // Panel type from the VoIPBell account name: g510-… = Genesis 5, t98_… = Genesis 7 ('' when unknown).
+    function v2GuessPanelType(acct) {
+      const a = String(acct || '').trim().toLowerCase();
+      if (/^g510[-_]/.test(a)) return 'genesis5';
+      if (/^t98[-_]/.test(a)) return 'genesis7';
+      return '';
+    }
+    // Add the MAC to the technician's account (same as step 4, no confirm) and verify. Returns an HTML line.
+    async function v2AttachPanelToTech(phone, techName, mac, acct, address, panelType) {
+      if (!panelType) return '⚠ לא שויך לטכנאי: לא ניתן לזהות סוג פנל מהשם "' + gymEsc(acct || '—') + '" — בחר סוג פנל בשלב 4 ולחץ "שייך לטכנאי"';
+      try {
+        const j = await fetch('/api/manager/installers/' + encodeURIComponent(phone) + '/macs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ macAddress: mac, address, voipbellAccount: acct, panelType, technicianName: techName, technicianPhone: phone }) }).then(r => r.json());
+        if (!j.success) return '❌ שיוך לטכנאי: ' + gymEsc(j.error || 'שגיאה');
+        const d = await fetch('/api/manager/installers/' + encodeURIComponent(phone)).then(r => r.json());
+        const m = ((d.installer && d.installer.macAddresses) || []).find(x => normMac(x.mac) === mac);
+        try { loadData(); } catch (e) {}
+        return m ? '🧾 הפנל <b dir="ltr">' + gymEsc(mac) + '</b> שויך לטכנאי <b>' + gymEsc(techName || phone) + '</b> · <span dir="ltr">' + gymEsc(acct || '—') + '</span> · '
+            + (panelType === 'genesis5' ? 'Genesis 5' : 'Genesis 7') + (address ? ' · ' + gymEsc(address) : '')
+          : '⚠ נשמר, אבל הפנל לא מופיע בחשבון הטכנאי — בדוק ברשימת המתקינים';
+      } catch (e) { return '❌ שיוך לטכנאי: ' + gymEsc(e.message); }
     }
 
     // Open NexHome project + add panel. Returns an HTML summary of each step.
@@ -2137,6 +2173,7 @@
         const r = await fetch('/api/manager/nexhome/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(window.__mgr || {}), name, address, mac }) });
         const j = await r.json().catch(() => ({}));
         const steps = (j.steps || []).map(s => `${s.ok ? '✓' : '✗'} ${gymEsc(s.step)}: ${gymEsc(s.detail || '')}`).join('<br>');
+        window._lastNh = j;
         const head = j.success ? (j.already ? `☁️ NexHome: הפנל ${gymEsc(mac)} כבר משויך לפרויקט` : `☁️ NexHome: נפתח פרויקט "${gymEsc(j.project)}" והפנל נוסף`) : `❌ NexHome: ${gymEsc(j.error || 'שגיאה')}`;
         return `<div style="margin-top:6px">${head}<div style="font-size:12px;color:var(--text-dim,#888);margin-top:4px">${steps}</div></div>`;
       } catch (e) { return '❌ NexHome: ' + gymEsc(e.message); }
