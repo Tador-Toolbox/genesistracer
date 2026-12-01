@@ -62,6 +62,7 @@
   .leavelist.off{opacity:.35;pointer-events:none}
   .leaveonly{display:block;cursor:pointer;padding:12px 16px}
   .leaveonly input{width:18px;height:18px;accent-color:#e8001c;vertical-align:middle;margin-inline-end:6px}
+  .addonly-card input{accent-color:#2e9e3f}
   #enterRows .f-apt.editable{background:#fff;border:1px solid #e8001c55}
 </style>
 </head>
@@ -90,7 +91,6 @@
     <div class="card">
       <h3><span class="step-n">1</span><span data-i18n="s1_title">מי עוזב?</span></h3>
       <div class="sub" data-i18n="s1_sub">בחרו את הדייר/ים שעוזבים — מאותה דירה בלבד.</div>
-      <label class="addonly"><input type="checkbox" id="addOnly" onchange="toggleAddOnly()"> <b data-i18n="ao_title">➕ אין דייר שעוזב — רק הוספת דייר</b></label>
       <div class="leavelist" id="leaveList"></div>
       <div class="selinfo" id="selInfo"></div>
     </div>
@@ -98,6 +98,10 @@
     <!-- "nobody is moving in" -->
     <label class="card leaveonly"><input type="checkbox" id="leaveOnly" onchange="toggleLeaveOnly()"> <b data-i18n="lo_title">🚪 אין דייר שנכנס — רק עזיבה</b>
       <span data-i18n="lo_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">הדיירים שסומנו יימחקו מהפנל. אם סומנו כל דיירי הדירה — הדירה תוסר מהפנל לגמרי.</span></label>
+
+    <!-- "nobody is leaving" (add only) -->
+    <label class="card leaveonly addonly-card"><input type="checkbox" id="addOnly" onchange="toggleAddOnly()"> <b data-i18n="ao_title">➕ אין דייר שעוזב — רק הוספת דייר</b>
+      <span data-i18n="ao_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.</span></label>
 
     <!-- Step 2: who is entering -->
     <div class="card" id="enterCard">
@@ -140,7 +144,7 @@
       load_empty:'אין דיירים בפנל זה.',
       apt_word:'דירה', sip_word:'מס׳ דייר', noname:'(ללא שם)',
       sel_none:'לא נבחרו דיירים עוזבים.', sel_some:n=>'נבחרו '+n+' דיירים עוזבים · דירה ',
-      need_leave:'בחרו לפחות דייר אחד שעוזב, או סמנו "אין דייר שעוזב".', ao_title:'➕ אין דייר שעוזב — רק הוספת דייר', need_apt:'הזינו מספר דירה לדייר הנכנס.', confirm_add:(e,a)=>'לשלוח לאישור? דירה '+a+': '+e+' דיירים נכנסים, אף אחד לא עוזב.', need_enter:'הזינו לפחות דייר אחד נכנס.',
+      need_leave:'בחרו לפחות דייר אחד שעוזב, או סמנו "אין דייר שעוזב".', ao_title:'➕ אין דייר שעוזב — רק הוספת דייר', ao_sub:'לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.', need_apt:'הזינו מספר דירה לדייר הנכנס.', confirm_add:(e,a)=>'לשלוח לאישור? דירה '+a+': '+e+' דיירים נכנסים, אף אחד לא עוזב.', need_enter:'הזינו לפחות דייר אחד נכנס.',
       max5:'מקסימום 5 דיירים לדירה.',
       confirm:(l,e,a)=>'לשלוח לאישור? דירה '+a+': '+l+' עוזבים, '+e+' נכנסים.',
       sending:'שולח…', sent_ok:'✓ נשלח לאישור המנהל', save_err:'שגיאה בשליחה', net_err:m=>'שגיאת רשת: '+m,
@@ -161,7 +165,7 @@
       load_empty:'No residents on this panel.',
       apt_word:'Apt', sip_word:'Res. no.', noname:'(no name)',
       sel_none:'No departing residents selected.', sel_some:n=>n+' departing selected · Apt ',
-      need_leave:'Select at least one departing resident, or tick "Nobody is leaving".', ao_title:'➕ Nobody is leaving — just add a resident', need_apt:'Enter the apartment number for the incoming resident.', confirm_add:(e,a)=>'Send for approval? Apt '+a+': '+e+' incoming, nobody leaving.', need_enter:'Enter at least one incoming resident.',
+      need_leave:'Select at least one departing resident, or tick "Nobody is leaving".', ao_title:'➕ Nobody is leaving — just add a resident', ao_sub:'No departing resident — type the apartment number in the "Who is moving in?" table. An apartment that doesn\'t exist yet is opened as a new apartment.', need_apt:'Enter the apartment number for the incoming resident.', confirm_add:(e,a)=>'Send for approval? Apt '+a+': '+e+' incoming, nobody leaving.', need_enter:'Enter at least one incoming resident.',
       max5:'Maximum 5 residents per apartment.',
       confirm:(l,e,a)=>'Send for approval? Apt '+a+': '+l+' leaving, '+e+' moving in.',
       sending:'Sending…', sent_ok:'✓ Sent for manager approval', save_err:'Send error', net_err:m=>'Network error: '+m,
