@@ -4859,7 +4859,9 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               return (nm ? `<div style="font-weight:700;">${v2SecEsc(nm)}</div>` : '') + `<div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(ph)}</div>`;
             })()}</td>
             <td style="padding:8px;text-align:center;font-weight:700;">${cnt}</td>
-            <td style="padding:8px;text-align:center;font-weight:700;color:var(--accent);">${apt}</td>`;
+            <td style="padding:8px;text-align:center;font-weight:700;color:var(--accent);">${apt}${(s.newApartments || []).length
+              ? `<div title="${v2SecEsc((s.newApartments || []).map(a => 'דירה ' + a.apartment + (a.names.length ? ' — ' + a.names.join(', ') : '')).join('\n'))}" style="margin-top:3px;display:inline-block;padding:2px 8px;border-radius:12px;background:#ede9fe;color:#7c3aed;font-size:11px;font-weight:800;">🆕 +${s.newApartments.length} דירה חדשה</div>`
+              : ''}</td>`;
       };
       try {
         const data = await fetch('/api/manager/resident-submissions').then(r => r.json());
@@ -4928,7 +4930,9 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         tb.innerHTML = swaps.map(s => {
           const st = (s.status === 'rejected' && s.rejectReason === 'duplicate') ? ['נדחה – כפילות', '#9ca3af'] : (stMap[s.status] || stMap.pending);
           const leaving = (s.leaving || []).map(l => v2SecEsc(l.name) + (l.sip ? (' (' + v2SecEsc(l.sip) + ')') : '')).join(', ')
-            || (s.leaveOnly ? '—' : '<span style="color:#16a34a;font-weight:800;">➕ הוספה בלבד</span>');
+            || (s.leaveOnly ? '—' : (s.newApartment
+              ? '<span style="color:#7c3aed;font-weight:800;">🆕 דירה חדשה (' + v2SecEsc(s.apartment || '') + ')</span><div style="font-size:11px;color:var(--text-dim);">לא קיימת ברשימת הדיירים — רישיון VoIPBell נוסף</div>'
+              : '<span style="color:#16a34a;font-weight:800;">➕ הוספה בלבד</span>'));
           // Numbers the incoming residents get: real (apply report) if approved, else the preview.
           const asg = (s.applyReport && s.applyReport.assignments) || null;
           const entering = s.leaveOnly
@@ -5087,6 +5091,10 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         ${s.buildingAddress ? `<div style="font-size:13px;margin-bottom:6px;">📍 כתובת הבניין: <b>${v2SecEsc(s.buildingAddress)}</b></div>` : ''}
         ${s.entryCode ? `<div style="font-size:13px;margin-bottom:6px;">🔢 קוד כניסה רצוי: <b dir="ltr">${v2SecEsc(s.entryCode)}</b> <span style="color:#888;">(יוגדר בפנל כקוד קבוע באישור)</span></div>` : ''}
         ${tagCnt ? `<div style="font-size:13px;margin-bottom:6px;">🏷️ מעוניינים בתג קרבה: <b>${tagCnt}</b></div>` : ''}
+        ${(s.newApartments || []).length ? `<div style="font-size:13px;margin:8px 0;padding:8px 10px;border:1px solid #ddd6fe;background:#f5f3ff;border-radius:8px;">
+          <b style="color:#7c3aed;">🆕 דירות חדשות שנוספו בעדכון דייר (${s.newApartments.length})</b> — לא היו ברשימה המקורית (${s.baseApartmentsCount || 0} דירות):
+          ${s.newApartments.map(a => `<div style="margin-top:4px;">דירה <b>${v2SecEsc(a.apartment)}</b>${a.names.length ? ' — ' + v2SecEsc(a.names.join(', ')) : ''} <span style="color:var(--text-dim);font-size:11px;">${a.at ? new Date(a.at).toLocaleDateString('he-IL') : ''}</span></div>`).join('')}
+        </div>` : ''}
         ${s.groupNames && Object.keys(s.groupNames).length ? `<div style="font-size:13px;margin-bottom:8px;">👪 שמות קבוצות: ${Object.entries(s.groupNames).map(([a, n]) => 'דירה ' + v2SecEsc(a) + ' ← <b>' + v2SecEsc(n) + '</b>').join(' · ')}</div>` : ''}
         <table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#f6f7f9;"><th style="padding:6px 8px;">SIP</th><th style="padding:6px 8px;text-align:right;">שם</th><th style="padding:6px 8px;">דירה</th><th style="padding:6px 8px;text-align:right;">טלפון</th><th style="padding:6px 8px;">🏷️ תג</th></tr></thead><tbody>${rows || '<tr><td colspan="5" style="padding:12px;text-align:center;color:#888;">ריק</td></tr>'}</tbody></table>
         ${histHtml}`;

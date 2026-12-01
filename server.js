@@ -885,9 +885,39 @@ app.post('/api/installer/residents/save', async (req, res) => {
 });
 
 // Manager: list resident submissions (optionally filter by ?status=pending)
+// New apartments that came in through עדכון דייר (an incoming resident in an apartment that isn't in the
+// panel's resident list). Walks the swaps oldest → newest so only the first one that brings an apartment counts.
+const aptKey = (a) => String(a == null ? '' : a).trim().replace(/^0+(?=\d)/, '');
+function newApartmentsFromSwaps(listDoc, swaps) {
+  const known = new Set(((listDoc && listDoc.residents) || []).map(r => aptKey(r && r.apartment)).filter(Boolean));
+  const out = [];   // [{apartment, swapId, status, at, names}]
+  const sorted = [...(swaps || [])].sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+  for (const sw of sorted) {
+    if (sw.leaveOnly || !(sw.entering || []).length || sw.status === 'rejected') continue;
+    const k = aptKey(sw.apartment);
+    if (!k || known.has(k)) continue;
+    out.push({ apartment: k, swapId: String(sw._id), status: sw.status, at: sw.approvedAt || sw.createdAt,
+      names: (sw.entering || []).map(e => ((e.firstName || '') + ' ' + (e.lastName || '')).trim()).filter(Boolean) });
+    if (sw.status === 'approved') known.add(k);
+  }
+  return out;
+}
+
 app.get('/api/manager/resident-submissions', async (req, res) => {
   try {
     const list = await db.listPanelResidentSubmissions(req.query.status);
+    // Approved new apartments from resident updates → shown in the list and counted in דירות (רישיונות).
+    for (const doc of (list || [])) {
+      try {
+        const swaps = await db.listApprovedSwapsForMac(doc.mac);
+        const na = newApartmentsFromSwaps(doc, swaps).filter(x => x.status === 'approved');
+        if (na.length) {
+          doc.newApartments = na;
+          doc.baseApartmentsCount = doc.apartmentsCount;
+          doc.apartmentsCount = (doc.apartmentsCount || 0) + na.length;
+        }
+      } catch (e) {}
+    }
     res.json({ success: true, submissions: list });
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -1314,7 +1344,19 @@ app.post('/api/installer/resident-swap/save', async (req, res) => {
 app.get('/api/manager/resident-swaps', async (req, res) => {
   try {
     const list = await db.listResidentSwaps(req.query.status);
-    res.json({ success: true, swaps: (list || []).map(s => ({ ...s, _id: String(s._id) })) });
+    // Flag add-only requests that bring a NEW apartment (not in the panel's resident list).
+    const newIds = new Set();
+    const byMac = {};
+    (list || []).forEach(s => { (byMac[s.mac] = byMac[s.mac] || []).push(s); });
+    for (const mac of Object.keys(byMac)) {
+      try {
+        const doc = await db.getPanelResidents(mac);
+        if (!doc || !(doc.residents || []).length) continue;
+        const all = await db.listResidentSwapsForMac(mac);
+        newApartmentsFromSwaps(doc, all).forEach(x => newIds.add(x.swapId));
+      } catch (e) {}
+    }
+    res.json({ success: true, swaps: (list || []).map(s => ({ ...s, _id: String(s._id), newApartment: newIds.has(String(s._id)) })) });
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 

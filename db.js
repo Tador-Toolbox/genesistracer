@@ -1226,6 +1226,10 @@ async function listResidentSwaps(status) {
   const q = status ? { status } : {};
   return db.collection('resident_swaps').find(q).sort({ createdAt: -1 }).limit(500).toArray();
 }
+async function listResidentSwapsForMac(mac) {
+  await connectDB();
+  return db.collection('resident_swaps').find({ mac }).sort({ createdAt: 1 }).limit(1000).toArray();
+}
 async function getResidentSwap(id) {
   await connectDB();
   const { ObjectId } = require('mongodb');
@@ -1364,6 +1368,7 @@ async function listActiveBlockedSips(mac) {
 }
 
 module.exports = {
+  listResidentSwapsForMac,
   listApprovedSwapsForMac,
   connectDB,
   getPanelResidents,
