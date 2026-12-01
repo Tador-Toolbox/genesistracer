@@ -1082,7 +1082,7 @@
             <thead><tr style="background:var(--bg-card);">
               <th style="padding:8px;text-align:right;border-bottom:2px solid var(--border);">פנל</th>
               <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">דירה</th>
-              <th style="padding:8px;text-align:right;border-bottom:2px solid var(--border);">עוזבים ← נכנסים</th>
+              <th style="padding:8px;text-align:right;border-bottom:2px solid var(--border);">מה השתנה</th>
               <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">סטטוס</th>
               <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">פעולות</th>
             </tr></thead>
@@ -4916,6 +4916,27 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       v2LoadSwaps();
     }
 
+    // Clear "what changed" block for a resident update: type badge, then one line of leaving residents
+    // (red chips: name · resident no.) and one line of incoming residents (green chips: name → new no.).
+    function v2SwapChange(s, asg, dt) {
+      const chip = (txt, num, col, bg, strike) => `<span style="display:inline-flex;align-items:center;gap:6px;margin:2px 0 2px 6px;padding:3px 9px;border-radius:14px;background:${bg};border:1px solid ${col}33;font-size:12.5px;">
+          <span style="font-weight:700;color:#111;${strike ? 'text-decoration:line-through;text-decoration-color:' + col + ';' : ''}">${txt}</span>${num ? `<span style="font-weight:800;color:${col};">${num}</span>` : ''}</span>`;
+      const out = (s.leaving || []).map(l => chip(v2SecEsc(l.name || '—'), l.sip ? 'מס׳ ' + v2SecEsc(l.sip) : '', '#dc2626', '#fef2f2', false));
+      const ins = asg
+        ? asg.map(a => chip(v2SecEsc(a.name || '—'), a.sip ? 'מס׳ ' + v2SecEsc(a.sip) : '', '#16a34a', '#f0fdf4', false))
+        : (s.entering || []).map(e => chip(v2SecEsc(((e.firstName || '') + ' ' + (e.lastName || '')).trim() || '—'), e.sip ? 'מס׳ ' + v2SecEsc(e.sip) : '', '#16a34a', '#f0fdf4', false));
+      let type;
+      if (s.leaveOnly) type = ['🚪 עזיבה בלבד', '#dc2626', '#fef2f2'];
+      else if (!out.length && s.newApartment) type = ['🆕 דירה חדשה — רישיון VoIPBell נוסף', '#7c3aed', '#f5f3ff'];
+      else if (!out.length) type = ['➕ הוספת דייר לדירה קיימת', '#16a34a', '#f0fdf4'];
+      else type = ['🔄 החלפת דיירים', '#2563eb', '#eff6ff'];
+      const label = (t, n, col) => `<span style="display:inline-block;min-width:92px;font-size:12px;font-weight:800;color:${col};">${t} (${n})</span>`;
+      return `<div style="margin-bottom:6px;"><span style="display:inline-block;padding:2px 10px;border-radius:12px;background:${type[2]};color:${type[1]};font-size:12px;font-weight:800;">${type[0]}</span></div>`
+        + (out.length ? `<div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:3px;">${label('🚪 עוזבים', out.length, '#dc2626')}${out.join('')}</div>` : '')
+        + (ins.length ? `<div style="display:flex;flex-wrap:wrap;align-items:center;">${label('✅ נכנסים', ins.length, '#16a34a')}${ins.join('')}</div>` : '')
+        + `<div style="font-size:11px;color:var(--text-dim);margin-top:5px;">📅 ${dt || '—'}</div>`;
+    }
+
     // ── Resident swaps (עדכון דייר גרסא 2 · beta) ──
     async function v2LoadSwaps() {
       const tb = document.getElementById('swapsBody');
@@ -4958,7 +4979,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
           return `<tr>
             <td style="padding:8px;"><b>${v2SecEsc(s.panelLabel || s.mac)}</b><div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(s.mac)}${(function(){var a=v2AccountForMac(s.mac);return a?(' · 📞 '+v2SecEsc(a)):'';})()}</div></td>
             <td style="padding:8px;text-align:center;font-weight:800;">${v2SecEsc(s.apartment)}</td>
-            <td style="padding:8px;"><span style="color:#ef4444;">${leaving}</span> &larr; <span style="color:#16a34a;font-weight:700;">${entering}</span><div style="font-size:11px;color:var(--text-dim);margin-top:4px;">${summary}</div></td>
+            <td style="padding:8px;">${v2SwapChange(s, asg, dt)}</td>
             <td style="padding:8px;text-align:center;"><span style="color:${st[1]};font-weight:700;">${st[0]}</span></td>
             <td style="padding:8px;text-align:center;white-space:nowrap;">${actions}${chatBtn}</td></tr>`;
         }).join('');
