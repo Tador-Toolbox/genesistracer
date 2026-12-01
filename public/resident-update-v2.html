@@ -101,7 +101,8 @@
 
     <!-- "nobody is leaving" (add only) -->
     <label class="card leaveonly addonly-card"><input type="checkbox" id="addOnly" onchange="toggleAddOnly()"> <b data-i18n="ao_title">➕ אין דייר שעוזב — רק הוספת דייר</b>
-      <span data-i18n="ao_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.</span></label>
+      <span data-i18n="ao_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.</span>
+      <span data-i18n="ao_pay" style="display:block;font-size:.82rem;color:#b45309;font-weight:700;margin-top:4px;">💳 הוספת דירה חדשה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.</span></label>
 
     <!-- Step 2: who is entering -->
     <div class="card" id="enterCard">
@@ -117,6 +118,7 @@
         </tr></thead>
         <tbody id="enterRows"></tbody>
       </table>
+      <div id="newAptWarn" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;font-size:.88rem;color:#92400e;font-weight:600;"></div>
       <div class="actions">
         <button class="b b-add" id="addBtn" onclick="addEnter()" data-i18n="b_add">➕ הוסף דייר נכנס</button>
       </div>
@@ -144,7 +146,9 @@
       load_empty:'אין דיירים בפנל זה.',
       apt_word:'דירה', sip_word:'מס׳ דייר', noname:'(ללא שם)',
       sel_none:'לא נבחרו דיירים עוזבים.', sel_some:n=>'נבחרו '+n+' דיירים עוזבים · דירה ',
-      need_leave:'בחרו לפחות דייר אחד שעוזב, או סמנו "אין דייר שעוזב".', ao_title:'➕ אין דייר שעוזב — רק הוספת דייר', ao_sub:'לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.', need_apt:'הזינו מספר דירה לדייר הנכנס.', confirm_add:(e,a)=>'לשלוח לאישור? דירה '+a+': '+e+' דיירים נכנסים, אף אחד לא עוזב.', need_enter:'הזינו לפחות דייר אחד נכנס.',
+      need_leave:'בחרו לפחות דייר אחד שעוזב, או סמנו "אין דייר שעוזב".', ao_title:'➕ אין דייר שעוזב — רק הוספת דייר', ao_sub:'לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.', ao_pay:'💳 הוספת דירה חדשה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.',
+      new_apt:a=>'⚠️ דירה '+a+' לא קיימת בפנל — זו דירה חדשה. הוספת דירה חדשה למערכת עולה בתשלום נוסף של רישיון ועדכון מערכת.',
+      confirm_new:'\n\n💳 זו דירה חדשה — הוספתה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.', need_apt:'הזינו מספר דירה לדייר הנכנס.', confirm_add:(e,a)=>'לשלוח לאישור? דירה '+a+': '+e+' דיירים נכנסים, אף אחד לא עוזב.', need_enter:'הזינו לפחות דייר אחד נכנס.',
       max5:'מקסימום 5 דיירים לדירה.',
       confirm:(l,e,a)=>'לשלוח לאישור? דירה '+a+': '+l+' עוזבים, '+e+' נכנסים.',
       sending:'שולח…', sent_ok:'✓ נשלח לאישור המנהל', save_err:'שגיאה בשליחה', net_err:m=>'שגיאת רשת: '+m,
@@ -165,7 +169,9 @@
       load_empty:'No residents on this panel.',
       apt_word:'Apt', sip_word:'Res. no.', noname:'(no name)',
       sel_none:'No departing residents selected.', sel_some:n=>n+' departing selected · Apt ',
-      need_leave:'Select at least one departing resident, or tick "Nobody is leaving".', ao_title:'➕ Nobody is leaving — just add a resident', ao_sub:'No departing resident — type the apartment number in the "Who is moving in?" table. An apartment that doesn\'t exist yet is opened as a new apartment.', need_apt:'Enter the apartment number for the incoming resident.', confirm_add:(e,a)=>'Send for approval? Apt '+a+': '+e+' incoming, nobody leaving.', need_enter:'Enter at least one incoming resident.',
+      need_leave:'Select at least one departing resident, or tick "Nobody is leaving".', ao_title:'➕ Nobody is leaving — just add a resident', ao_sub:'No departing resident — type the apartment number in the "Who is moving in?" table. An apartment that doesn\'t exist yet is opened as a new apartment.', ao_pay:'💳 Adding a new apartment to the system involves an additional charge for a license and a system update.',
+      new_apt:a=>'⚠️ Apartment '+a+' does not exist on the panel — this is a new apartment. Adding a new apartment costs an additional license and system update.',
+      confirm_new:'\n\n💳 This is a new apartment — adding it involves an additional charge for a license and a system update.', need_apt:'Enter the apartment number for the incoming resident.', confirm_add:(e,a)=>'Send for approval? Apt '+a+': '+e+' incoming, nobody leaving.', need_enter:'Enter at least one incoming resident.',
       max5:'Maximum 5 residents per apartment.',
       confirm:(l,e,a)=>'Send for approval? Apt '+a+': '+l+' leaving, '+e+' moving in.',
       sending:'Sending…', sent_ok:'✓ Sent for manager approval', save_err:'Send error', net_err:m=>'Network error: '+m,
@@ -288,12 +294,24 @@
     document.getElementById('leaveList').classList.toggle('off', on);
     document.querySelectorAll('#enterRows .f-apt').forEach(i=>{ i.readOnly = !on; i.classList.toggle('editable', on); if (!on) i.value = selApt || ''; else i.value = ''; });
     if (on){ const f=document.querySelector('#enterRows .f-apt'); if (f) f.focus(); }
+    updateNewAptWarn();
   }
   // typing the apartment in one incoming row copies it to the others (one apartment per request)
   document.addEventListener('input', e => {
     if (!isAddOnly() || !e.target.classList || !e.target.classList.contains('f-apt')) return;
     document.querySelectorAll('#enterRows .f-apt').forEach(i=>{ if (i!==e.target) i.value = e.target.value; });
+    updateNewAptWarn();
   });
+  // Is this apartment already on the panel? (contacts' call_number, leading zeros ignored: "05" = "5")
+  const aptNorm = a => String(a==null?'':a).trim().replace(/^0+(?=\d)/,'');
+  function isNewApartment(a){ const k=aptNorm(a); if (!k || !contacts.length) return false; return !contacts.some(c=>aptNorm(c.call_number)===k); }
+  function updateNewAptWarn(){
+    const w=document.getElementById('newAptWarn'); if (!w) return;
+    const a=String((document.querySelector('#enterRows .f-apt')||{}).value||'').trim();
+    const show = isAddOnly() && isNewApartment(a);
+    w.style.display = show ? 'block' : 'none';
+    if (show) w.textContent = tr().new_apt(a);
+  }
 
   function msg(t, ok){ const m=document.getElementById('msg'); m.textContent=t; m.className='msg '+(ok?'ok':'err'); }
 
@@ -333,7 +351,7 @@
     contacts.forEach(c=>{ if (String(c.sip_number).trim()==='7777') return; const n=parseInt(c.sip_number,10); if(!isNaN(n)&&n>base) base=n; });
     entering.forEach((e,i)=>{ e.sip = String(base + i + 1); });
     if (entering.length > 5){ msg(d.max5, false); return; }
-    if (!confirm(addOnly ? d.confirm_add(entering.length, apt) : d.confirm(leaving.length, entering.length, selApt))) return;
+    if (!confirm(addOnly ? d.confirm_add(entering.length, apt) + (isNewApartment(apt) ? d.confirm_new : '') : d.confirm(leaving.length, entering.length, selApt))) return;
     const btns = document.querySelectorAll('.b'); btns.forEach(b=>b.disabled=true);
     msg(d.sending, true);
     try{
