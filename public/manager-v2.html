@@ -5067,7 +5067,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         if (status === 'approved') {
           const r = d.report || {};
           const ph = (r.photos || []);
-          const phTxt = ph.length ? ('\n🖼️ תמונות מהשרת: ' + ph.map(p => p.name + ' — ' + ({ deleted: 'נמחקה', not_found: 'לא נמצא רישום', no_photo: 'אין תמונה', ambiguous: 'יותר מדייר אחד בשם הזה, לא נמחק', no_building: 'אין בניין משויך' }[p.result] || ('שגיאה ' + (p.error || p.cloudinary || '')))).join(' · ')) : '';
+          const phTxt = ph.length ? ('\n🖼️ תמונות מהשרת: ' + ph.map(p => p.name + ' — ' + ({ deleted: 'נמחקה', not_found: 'לא נמצא רישום', no_photo: 'אין תמונה', ambiguous: 'יותר מדייר אחד בשם הזה, לא נמחק', no_building: 'אין בניין משויך', family_left: '👨‍👩‍👧 בן משפחה — הוסר יחד עם ההורה' }[p.result] || ('שגיאה ' + (p.error || p.cloudinary || '')))).join(' · ')) : '';
           const fc = (r.faces || []);
           const fcTxt = fc.length ? ('\n🧑 זיהוי פנים בפנל: ' + fc.map(p => p.name + ' — ' + ({ deleted: 'הפנים נמחקו מזיכרון הפנל', not_found: 'לא נמצאו פנים בשם הזה', ambiguous: 'יותר מאחד בשם הזה, לא נמחק', panel_offline: 'הפנל לא מחובר' }[p.result] || ('שגיאה ' + (p.error || '')))).join(' · ')) : '';
           if (r.error) alert('⚠ אושר אך ההחלה בפנל נכשלה: ' + r.error + '\nאפשר לנסות שוב.');

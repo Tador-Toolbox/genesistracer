@@ -1420,9 +1420,9 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
         } catch (e) {}
         const skip = new Set((photos || []).filter(p => p.result === 'ambiguous').map(p => String(p.name || '').replace(/\s+/g, ' ').trim().toLowerCase()));
         const leavingForFaces = (swap.leaving || []).map(l => {
-          const p = (photos || []).find(x => x.name === l.name && x.recordName);
+          const p = (photos || []).find(x => x.name === l.name && x.recordName && !x.family);
           return { ...l, altName: p ? p.recordName : '' };
-        });
+        }).concat((photos || []).filter(x => x.family).map(x => ({ name: x.recordName })));
         faces = await deleteDepartedFacesFromPanels(macs, leavingForFaces, skip, buildingCode);
       } catch (e) { faces = [{ name: '', result: 'error', error: e.message }]; }
       if (report && typeof report === 'object') report.faces = faces;
@@ -1506,6 +1506,22 @@ async function deleteDepartedResidentPhotos(buildingCode, apartment, leaving, ma
     }
     out.push(e); log(e);
   }
+  // Family members (children added by a parent, face only) leave when the parent who added them leaves
+  // and that phone isn't still on the list for another row.
+  try {
+    const outSips = new Set((leaving || []).map(l => String(l.sip || '')).filter(Boolean));
+    const goingPhones = new Set(rows.filter(r => outSips.has(String(r.sip))).map(r => regNormPhone(r.phone)).filter(p => p.length >= 7));
+    const stayPhones = new Set(rows.filter(r => !outSips.has(String(r.sip))).map(r => regNormPhone(r.phone)));
+    const kids = all.filter(r => r.familyMember && !r.leftAt && goingPhones.has(regNormPhone(r.parentPhone)) && !stayPhones.has(regNormPhone(r.parentPhone)));
+    for (const k of kids) {
+      const m = String(k.photoUrl || '').match(/\/(genesistracer-residents\/[^./?]+)/);
+      if (m) { try { await cloudinary.uploader.destroy(m[1], { resource_type: 'image' }); } catch (x) {} }
+      await col.updateOne({ _id: k._id }, { $unset: { photoUrl: '' }, $set: { leftAt: new Date(), photoDeletedAt: new Date() } });
+      const nm = ((k.firstName || '') + ' ' + (k.lastName || '')).trim();
+      const e = { name: nm, result: 'family_left', family: true, recordName: nm, parentPhone: k.parentPhone, residentId: String(k._id) };
+      out.push(e); log(e);
+    }
+  } catch (x) { log({ name: '', result: 'family_error', error: x.message }); }
   return out;
 }
 // Delete departing residents' FACES from the panel(s): match face label == contact name (exactly one
@@ -4891,6 +4907,48 @@ app.get('/api/buildings/info/:code', async (req, res) => {
 });
 
 // Resident: self-register (multipart with photo)
+// 'list' mode: a resident whose phone is on the list adds a family member (e.g. a child without a phone).
+// Face only — no dialing contact, no app, no extra license. Up to 5 per resident. Uploaded straight to the panel.
+const FAMILY_MAX = 5;
+app.post('/api/residents/register-family', signupLimiter, upload.single('photo'), async (req, res) => {
+  try {
+    const { buildingCode, phone } = req.body || {};
+    const firstName = String((req.body && req.body.firstName) || '').trim().slice(0, 40);
+    if (!buildingCode || !phone || !firstName) return res.json({ success: false, error: 'חסרים פרטים' });
+    if (!req.file) return res.json({ success: false, error: 'נא לצלם תמונה' });
+    const database = await require('./db').connectDB();
+    const building = await database.collection('buildings').findOne({ buildingCode });
+    if (!building || building.registrationMode !== 'list') return res.json({ success: false, error: 'not_allowed' });
+    const hit = await findPhoneInResidentLists(building, phone);
+    if (!hit) return res.json({ success: false, error: 'not_found' });
+    const parentPhone = String(phone).replace(/[-\s]/g, '');
+    const col = database.collection('residents');
+    const existing = await col.find({ buildingCode, familyMember: true, leftAt: { $exists: false } }).toArray();
+    const mine = existing.filter(r => regNormPhone(r.parentPhone) === regNormPhone(parentPhone));
+    if (mine.length >= FAMILY_MAX) return res.json({ success: false, error: 'max_family', max: FAMILY_MAX });
+    const lastName = hit.lastName || '';
+    const fullName = (firstName + ' ' + lastName).trim().toLowerCase();
+    if (mine.some(r => ((r.firstName || '') + ' ' + (r.lastName || '')).trim().toLowerCase() === fullName))
+      return res.json({ success: false, error: 'duplicate_name' });
+    const result = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream({ folder: 'genesistracer-residents', resource_type: 'image' },
+        (error, result) => error ? reject(error) : resolve(result));
+      stream.end(req.file.buffer);
+    });
+    const ins = await col.insertOne({
+      buildingCode, mac: building.mac, firstName, lastName, apartment: hit.apartment, phone: '',
+      parentPhone, familyMember: true, photoUrl: result.secure_url, status: 'approved', uploadedToPanel: false,
+      selfRegistered: true, fromResidentList: true, createdAt: new Date(), registeredAt: new Date(),
+    });
+    const uploaded = await autoUploadResidentToPanel(ins.insertedId, building);
+    regLog({ step: 'register_family', buildingCode, parentPhone, name: firstName + ' ' + lastName, residentId: String(ins.insertedId), reachedPanel: uploaded });
+    res.json({ success: true, name: (firstName + ' ' + lastName).trim(), reachedPanel: uploaded, count: mine.length + 1, max: FAMILY_MAX });
+  } catch (e) {
+    console.error('register-family:', e.message);
+    res.status(500).json({ success: false, error: 'שגיאה בשליחה' });
+  }
+});
+
 app.post('/api/residents/register', upload.single('photo'), async (req, res) => {
   try {
     const { buildingCode, phone, residentId } = req.body;

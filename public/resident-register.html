@@ -145,6 +145,27 @@
     <div class="icon">✅</div>
     <h2>הרישום נשלח בהצלחה!</h2>
     <p>פרטיך נשלחו לוועד הבית.<br/>תוכל לסגור את הדף.</p>
+
+    <!-- 'list' mode: add family members (children) — face only -->
+    <div id="familyBox" style="display:none;text-align:right;margin-top:22px;padding:16px;border:1.5px solid var(--gray-200);border-radius:12px;background:#fff;">
+      <div style="font-size:16px;font-weight:800;margin-bottom:6px;">👨‍👩‍👧 הוספת בני משפחה</div>
+      <div style="font-size:12.5px;color:var(--gray-500);line-height:1.6;margin-bottom:12px;">
+        לבני משפחה שאין להם מספר טלפון ברשימת הדיירים — למשל ילדים.<br/>
+        <b style="color:#92400e;">ℹ️ לבן משפחה נרשם זיהוי פנים לכניסה בלבד — ללא חשבון חיוג וללא אפליקציה.</b><br/>
+        עד <span id="famMax">5</span> בני משפחה. שם המשפחה והדירה נלקחים מהפרטים שלך.
+      </div>
+      <div id="famList" style="margin-bottom:10px;"></div>
+      <div id="famForm">
+        <input type="text" id="famFirst" placeholder="שם פרטי של בן המשפחה" maxlength="40" style="width:100%;padding:11px 12px;border:1.5px solid var(--gray-200);border-radius:8px;font-family:inherit;font-size:14px;box-sizing:border-box;margin-bottom:10px;"/>
+        <div class="photo-wrap" onclick="document.getElementById('famPhoto').click()" style="margin-bottom:10px;">
+          <input type="file" id="famPhoto" accept="image/*" onchange="previewFam(event)" style="display:none;"/>
+          <img id="famPreview" class="photo-preview"/>
+          <div class="photo-placeholder" id="famPlaceholder"><div class="icon">📷</div><div>צילום פנים של בן המשפחה</div></div>
+        </div>
+        <div class="err-msg" id="famErr"></div>
+        <button class="btn" onclick="addFamily()" id="famBtn"><span>➕</span> הוסף בן משפחה</button>
+      </div>
+    </div>
   </div>
 
 </div>
@@ -154,6 +175,7 @@
   let verifiedResidentId = null;
   let openMode = false;
   let verifiedPhone = null;
+  let listMode = false, familyCount = 0;
 
   // Auto-fill from URL
   const urlCode = new URLSearchParams(window.location.search).get('code');
@@ -210,6 +232,7 @@
         verifiedResidentId = data.residentId;
         verifiedPhone = phone;
         openMode = !!data.openMode;
+        listMode = !!data.listMode;
         if (openMode) {
           // Self-registration: resident types their own name + apartment
           document.getElementById('residentName').textContent = 'רישום חדש';
@@ -255,6 +278,40 @@
       document.getElementById('photoPlaceholder').style.display = 'none';
     };
     reader.readAsDataURL(file);
+  }
+
+  function previewFam(event) {
+    const file = event.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => { const p = document.getElementById('famPreview'); p.src = e.target.result; p.style.display = 'block'; document.getElementById('famPlaceholder').style.display = 'none'; };
+    reader.readAsDataURL(file);
+  }
+  async function addFamily() {
+    const first = document.getElementById('famFirst').value.trim();
+    const photo = document.getElementById('famPhoto').files[0];
+    const err = document.getElementById('famErr'); const btn = document.getElementById('famBtn');
+    err.textContent = '';
+    if (!first) { err.textContent = 'נא להזין שם פרטי'; return; }
+    if (!photo) { err.textContent = 'נא לצלם תמונת פנים'; return; }
+    btn.disabled = true; btn.innerHTML = '<span>⏳</span> שולח...';
+    try {
+      const fd = new FormData();
+      fd.append('buildingCode', verifiedCode); fd.append('phone', verifiedPhone); fd.append('firstName', first); fd.append('photo', photo);
+      const d = await fetch('/api/residents/register-family', { method: 'POST', body: fd }).then(r => r.json());
+      if (d.success) {
+        familyCount = d.count || (familyCount + 1);
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:8px 10px;margin-bottom:6px;border-radius:8px;background:' + (d.reachedPanel ? '#f0fdf4' : '#fffbeb') + ';font-size:13px;';
+        row.textContent = (d.reachedPanel ? '✅ ' : '⏳ ') + d.name + (d.reachedPanel ? ' — הפנים עלו לפנל' : ' — הפנל לא מחובר, הפנים יעלו אוטומטית כשיתחבר');
+        document.getElementById('famList').appendChild(row);
+        document.getElementById('famFirst').value = ''; document.getElementById('famPhoto').value = '';
+        document.getElementById('famPreview').style.display = 'none'; document.getElementById('famPlaceholder').style.display = '';
+        if (familyCount >= (d.max || 5)) { document.getElementById('famForm').style.display = 'none'; err.textContent = 'הגעת למספר המרבי של בני משפחה (' + (d.max || 5) + ').'; }
+      } else {
+        err.textContent = ({ max_family: 'הגעת למספר המרבי של בני משפחה (' + (d.max || 5) + ').', duplicate_name: 'בן משפחה בשם הזה כבר נרשם.', not_found: 'אינך רשום במערכת', not_allowed: 'האפשרות לא זמינה בבניין זה' })[d.error] || d.error || 'שגיאה';
+      }
+    } catch (e) { err.textContent = 'שגיאת תקשורת'; }
+    btn.disabled = false; btn.innerHTML = '<span>➕</span> הוסף בן משפחה';
   }
 
   async function submitRegistration() {
@@ -311,6 +368,7 @@
         } else if (data.autoUploaded) {
           const st = document.getElementById('successScreen');
           const t = st.querySelector('h2'); const d = st.querySelector('p');
+          if (listMode) document.getElementById('familyBox').style.display = 'block';
           if (data.reachedPanel) {
             if (t) t.textContent = 'הרישום הושלם!';
             if (d) d.innerHTML = 'הפנים שלך עלו למערכת בהצלחה.<br/>ייתכן שיעברו מספר דקות עד שתוכל להיכנס.';
