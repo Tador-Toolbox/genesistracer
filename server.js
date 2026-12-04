@@ -891,7 +891,9 @@ const aptKey = (a) => String(a == null ? '' : a).trim().replace(/^0+(?=\d)/, '')
 function newApartmentsFromSwaps(listDoc, swaps) {
   const known = new Set(((listDoc && listDoc.residents) || []).map(r => aptKey(r && r.apartment)).filter(Boolean));
   const out = [];   // [{apartment, swapId, status, at, names}]
-  const sorted = [...(swaps || [])].sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+  const base = listBaselineTime(listDoc);
+  const sorted = [...(swaps || [])].filter(sw => swapTime(sw) > base || sw.status === 'pending')
+    .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
   for (const sw of sorted) {
     if (sw.leaveOnly || !(sw.entering || []).length || sw.status === 'rejected') continue;
     const k = aptKey(sw.apartment);
@@ -5991,6 +5993,17 @@ function regNormPhone(p) {
   if (d.startsWith('972')) d = '0' + d.slice(3);
   return d;
 }
+// The resident list as of its LAST upload already includes every update made before it (the committee
+// re-saves the list, and SIPs are renumbered 1001… on each save). So only updates approved AFTER the last
+// upload are replayed on top of it — replaying older ones removes the wrong people (diagnosed 05.12.2026:
+// an old departure of SIP 1001 deleted the re-added אור טוינה, who now has 1001 again).
+function listBaselineTime(doc) {
+  let t = 0;
+  ((doc && doc.history) || []).forEach(h => { if (h && h.event === 'uploaded') { const x = new Date(h.at || 0).getTime(); if (x > t) t = x; } });
+  return t;
+}
+const swapTime = sw => new Date(sw.approvedAt || sw.createdAt || 0).getTime();
+
 // Current allow-list rows for one panel: the uploaded resident list, updated by approved עדכוני דייר.
 async function residentListRowsForMac(mac) {
   const doc = await db.getPanelResidents(mac);
@@ -5999,6 +6012,8 @@ async function residentListRowsForMac(mac) {
     : [];
   let swaps = [];
   try { swaps = await db.listApprovedSwapsForMac(mac); } catch (e) {}
+  const base = listBaselineTime(doc);
+  swaps = swaps.filter(sw => swapTime(sw) > base);
   for (const sw of swaps) {
     const outSips = new Set((sw.leaving || []).map(l => String(l.sip || '')).filter(Boolean));
     if (outSips.size) rows = rows.filter(r => !outSips.has(r.sip));
@@ -6030,7 +6045,10 @@ app.get('/api/manager/list-debug', async (req, res) => {
       const p = { mac, listStatus: doc ? doc.status : null, uploaded, usedAsBase: !!(doc && doc.status === 'approved' && uploaded), listRows: [], swaps: [] };
       ((doc && doc.residents) || []).forEach(r => p.listRows.push({ name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), apt: r.apartment, sip: r.sip, phone: mask(r.phone), match: !!want && regNormPhone(r.phone) === want }));
       let rows = p.usedAsBase ? (doc.residents || []).map(r => ({ name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), sip: String(r.sip || ''), phone: r.phone || '' })) : [];
+      const base = listBaselineTime(doc);
+      p.listUploadedAt = base ? new Date(base).toISOString() : null;
       for (const sw of (await db.listApprovedSwapsForMac(mac))) {
+        if (swapTime(sw) <= base) { p.swaps.push({ at: sw.approvedAt || sw.createdAt, apartment: sw.apartment, skipped: 'before the last list upload — already in the list' }); continue; }
         const outSips = new Set((sw.leaving || []).map(l => String(l.sip || '')).filter(Boolean));
         const removed = rows.filter(r => outSips.has(r.sip)).map(r => r.name + ' (' + r.sip + ')');
         rows = rows.filter(r => !outSips.has(r.sip));
