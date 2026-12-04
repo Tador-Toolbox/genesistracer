@@ -51,6 +51,15 @@ body{font-family:var(--font);background:var(--sf);color:var(--on-sf);min-height:
 
 /* PRODUCT GRID */
 .pl-grid{display:grid;gap:14px}
+.search-wrap{background:#fff;border-bottom:1px solid var(--sf-hi);padding:12px 16px}
+.search-inner{max-width:600px;margin:0 auto;display:flex;align-items:center;gap:8px;background:var(--sf-low);border:1.5px solid var(--sf-hi);border-radius:10px;padding:8px 12px;transition:border-color .15s}
+.search-inner:focus-within{border-color:var(--pr);background:#fff}
+.search-ico{color:var(--out);font-size:20px;flex-shrink:0}
+#search-input{flex:1;border:none;background:transparent;outline:none;font-family:var(--font);font-size:15px;color:var(--on-sf)}
+.search-clear{background:none;border:none;cursor:pointer;color:var(--out);display:flex;align-items:center;padding:2px;border-radius:50%}
+.search-clear:hover{background:var(--sf-hi);color:var(--on-sf)}
+.search-clear .ms{font-size:18px}
+.search-cat-label{font-size:10px;font-weight:700;color:var(--pr);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
 .pl-card{border:1px solid var(--outv);border-radius:10px;overflow:hidden;background:#fff;transition:box-shadow .2s,transform .2s}
 .pl-card:hover{box-shadow:0 6px 24px rgba(0,0,0,.1);transform:translateY(-2px)}
 .pl-card-img{aspect-ratio:1;background:var(--sf-low);position:relative;overflow:hidden}
@@ -149,6 +158,15 @@ body{font-family:var(--font);background:var(--sf);color:var(--on-sf);min-height:
   <button class="cat-arrow" id="cat-arrow-l" onclick="scrollCats(-200)">chevron_left</button>
 </div>
 
+<!-- SEARCH BAR -->
+<div class="search-wrap" id="search-wrap" style="display:none">
+  <div class="search-inner">
+    <span class="ms search-ico">search</span>
+    <input type="text" id="search-input" placeholder="חיפוש מוצר, מק״ט או תיאור..." oninput="runSearch(this.value)" autocomplete="off"/>
+    <button class="search-clear" id="search-clear" onclick="clearSearch()" style="display:none"><span class="ms">close</span></button>
+  </div>
+</div>
+
 <!-- SKELETON -->
 <div class="content" id="skeleton">
   <div style="margin-bottom:22px">
@@ -197,6 +215,7 @@ async function init(){
     buildFooter();
     document.getElementById('skeleton').style.display='none';
     document.getElementById('content').style.display='block';
+    document.getElementById('search-wrap').style.display='block';
     document.title=(data.meta?.company||'TADOR SYSTEMS')+' — מחירון';
   }catch(e){
     document.getElementById('skeleton').innerHTML=`<div class="empty"><span class="ms">error_outline</span><h2>שגיאה בטעינת המחירון</h2><p>אנא נסה שוב מאוחר יותר</p></div>`;
@@ -223,30 +242,8 @@ function buildCatTabs(){
   setTimeout(updateArrows,50);
 }
 
-function showCat(idx){
-  activeCat=idx;
-  // update tab active
-  document.querySelectorAll('.cat-tab').forEach((t,i)=>t.classList.toggle('active',i===idx));
-  const cats=getCats();
-  const cat=cats[idx]||{name:'',subtitle:'',products:[]};
-  const cols=window.innerWidth<=700?2:(data.cols||4);
+function cardHTML(p){
 
-  // Section header
-  document.getElementById('sec-title').textContent=cat.name||'';
-  document.getElementById('sec-sub').textContent=cat.subtitle||'';
-  document.getElementById('sec-sub').style.display=cat.subtitle?'block':'none';
-  const prods=(cat.products||[]).sort((a,b)=>(a.order||0)-(b.order||0));
-  document.getElementById('prod-count').textContent=prods.length+' מוצרים';
-  document.getElementById('prod-count').style.display=prods.length?'inline-flex':'none';
-
-  // Grid
-  const grid=document.getElementById('pl-grid');
-  if(!prods.length){
-    grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><span class="ms">inventory_2</span><h2>אין מוצרים בקטגוריה זו</h2></div>`;
-    grid.style.gridTemplateColumns='1fr';
-  } else {
-    grid.style.gridTemplateColumns=`repeat(${cols},1fr)`;
-    grid.innerHTML=prods.map(p=>{
       if(p.hidden) return '<div style="visibility:hidden"></div>';
       const gallery = [p.imgUrl, ...((p.images||[]).map(im=>im.url))].filter(Boolean);
       const galleryJson = esc(JSON.stringify(gallery));
@@ -271,7 +268,33 @@ function showCat(idx){
           ${ytId?`<a href="https://youtube.com/watch?v=${ytId}" target="_blank" rel="noopener" class="pl-yt-btn" style="margin-top:9px;display:inline-flex;align-items:center;gap:6px;background:#f00;color:#fff;text-decoration:none;padding:7px 12px;border-radius:7px;font-size:12px;font-weight:700"><span class="ms" style="font-size:16px">smart_display</span> צפה בסרטון</a>`:''}
         </div>
       </div>`;
-    }).join('');
+    
+}
+
+function showCat(idx){
+  activeCat=idx;
+  // update tab active
+  document.querySelectorAll('.cat-tab').forEach((t,i)=>t.classList.toggle('active',i===idx));
+  const cats=getCats();
+  const cat=cats[idx]||{name:'',subtitle:'',products:[]};
+  const cols=window.innerWidth<=700?2:(data.cols||4);
+
+  // Section header
+  document.getElementById('sec-title').textContent=cat.name||'';
+  document.getElementById('sec-sub').textContent=cat.subtitle||'';
+  document.getElementById('sec-sub').style.display=cat.subtitle?'block':'none';
+  const prods=(cat.products||[]).sort((a,b)=>(a.order||0)-(b.order||0));
+  document.getElementById('prod-count').textContent=prods.length+' מוצרים';
+  document.getElementById('prod-count').style.display=prods.length?'inline-flex':'none';
+
+  // Grid
+  const grid=document.getElementById('pl-grid');
+  if(!prods.length){
+    grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><span class="ms">inventory_2</span><h2>אין מוצרים בקטגוריה זו</h2></div>`;
+    grid.style.gridTemplateColumns='1fr';
+  } else {
+    grid.style.gridTemplateColumns=`repeat(${cols},1fr)`;
+    grid.innerHTML=prods.map(cardHTML).join('');
   }
 
   // Notes (only on last/first cat or always — show on every cat)
@@ -285,6 +308,58 @@ function buildFooter(){
   document.getElementById('footer-brand').textContent=meta.company||'TADOR SYSTEMS';
   document.getElementById('footer-copy').textContent=`© ${new Date().getFullYear()} ${meta.footer||''}`;
   document.getElementById('footer').style.display='block';
+}
+
+function runSearch(q){
+  const query=(q||'').trim().toLowerCase();
+  const clearBtn=document.getElementById('search-clear');
+  clearBtn.style.display=query?'flex':'none';
+  const grid=document.getElementById('pl-grid');
+  const secHead=document.getElementById('sec-head');
+  const notesEl=document.getElementById('notes-section');
+
+  if(!query){ // restore normal category view
+    secHead.style.display='';
+    notesEl.style.display='';
+    document.getElementById('cat-nav').style.display=(getCats().length>1?'flex':'none');
+    showCat(activeCat);
+    return;
+  }
+
+  // Search across ALL categories
+  const cats=getCats();
+  const results=[];
+  cats.forEach(cat=>{
+    (cat.products||[]).forEach(p=>{
+      if(p.hidden) return;
+      const hay=((p.name||'')+' '+(p.sku||'')+' '+(p.desc||'')+' '+(p.appName||'')+' '+(p.screen10Name||'')).toLowerCase();
+      if(hay.includes(query)) results.push({p,cat:cat.name||''});
+    });
+  });
+
+  // Hide category tabs + section header + notes while searching
+  document.getElementById('cat-nav').style.display='none';
+  secHead.style.display='none';
+  notesEl.style.display='none';
+
+  const cols=window.innerWidth<=700?2:(data.cols||4);
+  if(!results.length){
+    grid.style.gridTemplateColumns='1fr';
+    grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><span class="ms">search_off</span><h2>לא נמצאו תוצאות</h2><p>נסה מילת חיפוש אחרת</p></div>`;
+    return;
+  }
+  grid.style.gridTemplateColumns=`repeat(${cols},1fr)`;
+  grid.innerHTML=results.map(r=>{
+    const label=r.cat?`<div class="search-cat-label">${esc(r.cat)}</div>`:'';
+    return `<div>${label}${cardHTML(r.p)}</div>`;
+  }).join('');
+}
+
+function clearSearch(){
+  const inp=document.getElementById('search-input');
+  inp.value='';
+  runSearch('');
+  inp.focus();
 }
 
 function getCats(){
