@@ -6014,6 +6014,39 @@ function buildingPanelMacs(building) {
   return [...new Set([building && building.mac, ...(((building && building.panels) || []).map(p => p && p.mac))]
     .filter(Boolean).map(m => String(m).replace(/[:\-\s]/g, '').toUpperCase()))];
 }
+// Debug (read-only): why a phone is / isn't allowed in 'list' mode. Shows, per panel of the building, the list
+// status, each list row, and what every approved עדכון דייר removed/added. Phones are masked (last 4 digits).
+app.get('/api/manager/list-debug', async (req, res) => {
+  try {
+    const code = String(req.query.code || ''), want = regNormPhone(req.query.phone);
+    const mask = p => { const d = regNormPhone(p); return d ? '…' + d.slice(-4) : ''; };
+    const database = await require('./db').connectDB();
+    const building = await database.collection('buildings').findOne({ buildingCode: code });
+    if (!building) return res.json({ success: false, error: 'building not found' });
+    const out = { buildingCode: code, mode: building.registrationMode || null, phone: mask(want), panels: [] };
+    for (const mac of buildingPanelMacs(building)) {
+      const doc = await db.getPanelResidents(mac);
+      const uploaded = !!(doc && (doc.history || []).some(h => h && h.event === 'uploaded'));
+      const p = { mac, listStatus: doc ? doc.status : null, uploaded, usedAsBase: !!(doc && doc.status === 'approved' && uploaded), listRows: [], swaps: [] };
+      ((doc && doc.residents) || []).forEach(r => p.listRows.push({ name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), apt: r.apartment, sip: r.sip, phone: mask(r.phone), match: !!want && regNormPhone(r.phone) === want }));
+      let rows = p.usedAsBase ? (doc.residents || []).map(r => ({ name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), sip: String(r.sip || ''), phone: r.phone || '' })) : [];
+      for (const sw of (await db.listApprovedSwapsForMac(mac))) {
+        const outSips = new Set((sw.leaving || []).map(l => String(l.sip || '')).filter(Boolean));
+        const removed = rows.filter(r => outSips.has(r.sip)).map(r => r.name + ' (' + r.sip + ')');
+        rows = rows.filter(r => !outSips.has(r.sip));
+        const asg = (sw.applyReport && sw.applyReport.assignments) || [];
+        const added = (sw.entering || []).map((e, i) => { const a = asg.find(x => x && e.phone && regNormPhone(x.phone) === regNormPhone(e.phone)) || asg[i] || {};
+          const r = { name: ((e.firstName || '') + ' ' + (e.lastName || '')).trim(), sip: String(a.sip || e.sip || ''), phone: e.phone || '' }; rows.push(r); return r.name + ' (' + r.sip + ') ' + mask(r.phone); });
+        p.swaps.push({ at: sw.approvedAt || sw.createdAt, apartment: sw.apartment, leavingSips: [...outSips], removedFromList: removed, added });
+      }
+      p.finalMatch = !!want && rows.some(r => regNormPhone(r.phone) === want);
+      out.panels.push(p);
+    }
+    out.allowed = out.panels.some(p => p.finalMatch);
+    res.json({ success: true, ...out });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 async function findPhoneInResidentLists(building, phone) {
   const want = regNormPhone(phone);
   if (!building || want.length < 7) return null;
