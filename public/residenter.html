@@ -82,6 +82,7 @@
   .grpopt{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:12px 2px 2px;font-size:.86rem}
   .grpopt > span{font-weight:700;color:var(--muted)}
   .grpopt label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+  table.office .col-last{display:none}
   .connbox{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#fff9e6;border:1px solid #f0e2b0;border-radius:10px;padding:10px 14px;margin-bottom:12px}
   .connnote{font-size:.85rem;color:#8a6d00;flex:1;min-width:200px;line-height:1.4}
   .connres{font-weight:700;font-size:.88rem}
@@ -143,8 +144,8 @@
       <thead>
         <tr>
           <th class="num">#</th>
-          <th data-i18n="th_first">שם פרטי</th>
-          <th data-i18n="th_last">שם משפחה</th>
+          <th id="thFirst" data-i18n="th_first">שם פרטי</th>
+          <th class="col-last" data-i18n="th_last">שם משפחה</th>
           <th data-i18n="th_apt">מספר דירה</th>
           <th data-i18n="th_phone">טלפון דייר</th>
           <th class="tag" data-i18n="th_tag">תג קרבה</th>
@@ -165,7 +166,9 @@
     <span data-i18n="grp_label">שם קבוצת דירה בפנל:</span>
     <label><input type="radio" name="grpby" value="apartment" checked> <span data-i18n="grp_apartment">לפי דירה (דירה 07)</span></label>
     <label><input type="radio" name="grpby" value="family"> <span data-i18n="grp_family">לפי שם משפחה (משפחת שלמה)</span></label>
+    <label><input type="radio" name="grpby" value="office"> <span data-i18n="grp_office">🏢 משרד — ללא שם משפחה</span></label>
   </div>
+  <div class="hint" id="officeHint" data-i18n="office_hint" style="display:none;margin:4px 2px 0;">מצב משרד: אין שם משפחה — מה שרשום בעמודה "שם" יופיע בפנל בדיוק כך (לדוגמה: דוד – מנכ״ל, הנהלת חשבונות). הקבוצה בפנל תיקרא "משרד 07".</div>
   <div class="grpwarn" id="grpWarn"></div>
 
   <div class="actions">
@@ -192,7 +195,9 @@
       ph_first:'שם פרטי', ph_last:'שם משפחה', ph_apt:'דירה', ph_phone:'05X-XXXXXXX', del_title:'מחק',
       counts:(p,a)=>'דיירים: '+p+' · דירות (רישיונות): <b>'+a+'</b>',
       list_note:'הרשימה נשמרת עבור פנל זה. "שמור טיוטה" ו"שלח לאישור" מעדכנים את אותה רשימה, ובפתיחה הבאה היא נטענת שוב.',
-      grp_label:'שם קבוצת דירה בפנל:', grp_apartment:'לפי דירה (דירה 07)', grp_family:'לפי שם משפחה (משפחת שלמה)',
+      grp_label:'שם קבוצת דירה בפנל:', grp_apartment:'לפי דירה (דירה 07)', grp_family:'לפי שם משפחה (משפחת שלמה)', grp_office:'🏢 משרד — ללא שם משפחה',
+      office_hint:'מצב משרד: אין שם משפחה — מה שרשום בעמודה "שם" יופיע בפנל בדיוק כך (לדוגמה: דוד – מנכ״ל, הנהלת חשבונות). הקבוצה בפנל תיקרא "משרד 07".',
+      th_name_office:'שם (כפי שיופיע בפנל)', ph_name_office:'לדוגמה: דוד – מנכ״ל',
       su_title:n=>'📥 בקשות הרשמה מדיירים ('+n+')', su_apt:'דירה', su_add:'✓ הוסף לרשימה', su_rej:'✕ דחה',
       su_confirm_rej:n=>'לדחות את הבקשה של '+n+'?', su_added:n=>'✓ '+n+' נוסף לרשימה ונשמר כטיוטה', su_err:'הפעולה נכשלה — נסו שוב',
       init_note:'ℹ️ רשימה זו משמשת להזנה הראשונית של דיירי הבניין לפנל האינטרקום. עם סיום הטעינה הראשונית, הרשימה תתעדכן במערכת ולא תתאפשר עריכה חוזרת שלה. לאחר שלב זה כל עדכון, הוספה או הסרה של דיירים יתבצעו ישירות דרך פורטל הוועד.',
@@ -224,7 +229,9 @@
       ph_first:'First name', ph_last:'Last name', ph_apt:'Apt', ph_phone:'05X-XXXXXXX', del_title:'Delete',
       counts:(p,a)=>'Residents: '+p+' · Apartments (licenses): <b>'+a+'</b>',
       list_note:'The list is saved for this panel. "Save draft" and "Submit for approval" update the same list, and it loads again next time you open it.',
-      grp_label:'Apartment group name on the panel:', grp_apartment:'By apartment (Apartment 07)', grp_family:'By family name (The Shlomo family)',
+      grp_label:'Apartment group name on the panel:', grp_apartment:'By apartment (Apartment 07)', grp_family:'By family name (The Shlomo family)', grp_office:'🏢 Office — no family name',
+      office_hint:'Office mode: no family name — whatever is written in the "Name" column appears on the panel exactly as typed (e.g. David – CEO, Accounting). The panel group is called "Office 07".',
+      th_name_office:'Name (as shown on the panel)', ph_name_office:'e.g. David – CEO',
       su_title:n=>'📥 Registration requests from residents ('+n+')', su_apt:'Apt', su_add:'✓ Add to list', su_rej:'✕ Reject',
       su_confirm_rej:n=>'Reject the request from '+n+'?', su_added:n=>'✓ '+n+' added to the list and saved as a draft', su_err:'Action failed — please try again',
       init_note:'ℹ️ This list is used for the initial entry of the building residents into the intercom panel. Once the initial upload is complete, the list is updated in the system and can no longer be edited. After that, every update, addition or removal of residents is done directly through the committee portal.',
@@ -283,6 +290,7 @@
     document.getElementById('len').className = (LANG==='en' ? 'on' : '');
     document.querySelectorAll('#rows .f-first').forEach(i=>i.placeholder=d.ph_first);
     document.querySelectorAll('#rows .f-last').forEach(i=>i.placeholder=d.ph_last);
+    try { applyOffice(); } catch(e){}
     document.querySelectorAll('#rows .f-apt').forEach(i=>i.placeholder=d.ph_apt);
     document.querySelectorAll('#rows .f-phone').forEach(i=>i.placeholder=d.ph_phone);
     document.querySelectorAll('#rows .xbtn').forEach(b=>b.title=d.del_title);
@@ -313,7 +321,19 @@
     const el = document.getElementById('statusLbl');
     el.textContent = map[curStatus]; el.className = 'status ' + STCLS[curStatus];
   }
-  function setGroupBy(v){ document.querySelectorAll('input[name=grpby]').forEach(r=>{ r.checked = (r.value === (v || 'apartment')); }); checkGroups(); }
+  function setGroupBy(v){ document.querySelectorAll('input[name=grpby]').forEach(r=>{ r.checked = (r.value === (v || 'apartment')); }); checkGroups(); applyOffice(); }
+  // Office mode: one "name" column, no family name. Switching merges any family name into the name field.
+  function applyOffice(merge){
+    const on = groupBy()==='office', d = tr();
+    const tbl = document.getElementById('rows').closest('table'); if (tbl) tbl.classList.toggle('office', on);
+    const h = document.getElementById('officeHint'); if (h) h.style.display = on ? 'block' : 'none';
+    const th = document.getElementById('thFirst'); if (th) th.textContent = on ? d.th_name_office : d.th_first;
+    document.querySelectorAll('#rows tr').forEach(tr=>{
+      const f=tr.querySelector('.f-first'), l=tr.querySelector('.f-last');
+      if (on && merge && l.value.trim()) { f.value = (f.value.trim() + ' ' + l.value.trim()).trim(); l.value = ''; }
+      f.placeholder = on ? d.ph_name_office : d.ph_first;
+    });
+  }
 
   // ── Apartment group names: when grouping by family name and one apartment has residents with
   // different family names, ask which name the panel group should get (saved with the list, sent to the panel).
@@ -351,7 +371,7 @@
     active.forEach(a => { const v = String(GROUP_NAMES[a]||'').trim(); if (v) out[a] = v; });
     return out;
   }
-  document.addEventListener('change', e => { if (e.target && e.target.name === 'grpby') checkGroups(); });
+  document.addEventListener('change', e => { if (e.target && e.target.name === 'grpby') { checkGroups(); applyOffice(true); } });
   document.addEventListener('input', e => { if (e.target && e.target.closest && e.target.closest('#rows') && (e.target.classList.contains('f-apt') || e.target.classList.contains('f-last'))) checkGroups(); });
 
   function rowHtml(r){
@@ -359,7 +379,7 @@
     return `<tr>
       <td class="num"></td>
       <td><input class="f-first" value="${esc(r.firstName)}" placeholder="${esc(d.ph_first)}"></td>
-      <td><input class="f-last"  value="${esc(r.lastName)}"  placeholder="${esc(d.ph_last)}"></td>
+      <td class="col-last"><input class="f-last"  value="${esc(r.lastName)}"  placeholder="${esc(d.ph_last)}"></td>
       <td><input class="f-apt"   value="${esc(r.apartment)}" placeholder="${esc(d.ph_apt)}" inputmode="numeric"></td>
       <td><input class="f-phone" value="${esc(r.phone)}"     placeholder="${esc(d.ph_phone)}" inputmode="tel"></td>
       <td class="tag"><input type="checkbox" class="f-tag" ${r.wantsTag ? 'checked' : ''} title="${esc(d.th_tag)}" onchange="updateCounts()"></td>
@@ -370,6 +390,7 @@
   function addRow(r){
     document.getElementById('rows').insertAdjacentHTML('beforeend', rowHtml(r));
     renumber();
+    if (groupBy()==='office') { const f=document.querySelector('#rows tr:last-child .f-first'); if (f) f.placeholder = tr().ph_name_office; }
     if (!r) { const inputs = document.querySelectorAll('#rows tr:last-child input'); if (inputs[0]) inputs[0].focus(); }
   }
   function renumber(){
@@ -484,6 +505,7 @@
     const tb = document.getElementById('rows'); tb.innerHTML='';
     (list && list.length ? list : [null,null,null]).forEach(r=>addRow(r));
     renumber();
+    applyOffice();
   }
 
   async function loadByCode(){

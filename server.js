@@ -1209,6 +1209,7 @@ async function pushResidentsToPanel(cleanMac, residents, groupNameBy, opts) {
           if (!gc || !gc.id) continue;
           let gname = 'דירה ' + cn;                 // default: name by apartment
           if (groupNames[cn]) gname = groupNames[cn];   // a name the committee/installer chose for this apartment wins
+          else if (groupNameBy === 'office') gname = 'משרד ' + cn;   // office: no family names
           else if (groupNameBy === 'family') {
             const surnames = [...new Set((byApt[cn] || []).map(r => String((r && r.lastName) || '').trim()).filter(Boolean))];
             if (surnames.length === 1) gname = 'משפחת ' + surnames[0];   // one shared surname -> "משפחת <שם>"; else keep "דירה NN"
