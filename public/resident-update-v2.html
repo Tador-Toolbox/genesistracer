@@ -63,6 +63,12 @@
   .leaveonly{display:block;cursor:pointer;padding:12px 16px}
   .leaveonly input{width:18px;height:18px;accent-color:#e8001c;vertical-align:middle;margin-inline-end:6px}
   .addonly-card input{accent-color:#2e9e3f}
+  .move-card input[type=checkbox]{accent-color:#2563eb}
+  #moveCard .mvto{width:110px;padding:9px 10px;border:1.5px solid var(--line,#e5e7eb);border-radius:9px;font-size:1rem;text-align:center;font-family:inherit}
+  #moveInfo{margin-top:10px;font-size:.88rem}
+  #moveInfo .tg{display:inline-block;margin:2px 0 2px 6px;padding:3px 9px;border-radius:14px;background:#fef2f2;color:#b91c1c;font-weight:700;font-size:.82rem}
+  #moveDelWrap{display:none;margin-top:10px;padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px;font-weight:700;color:#b91c1c;cursor:pointer}
+  #moveDelWrap input{width:18px;height:18px;accent-color:#dc2626;vertical-align:middle;margin-inline-end:6px}
   #enterRows .f-apt.editable{background:#fff;border:1px solid #e8001c55}
 </style>
 </head>
@@ -89,7 +95,7 @@
   <div id="main" style="display:none">
     <!-- Step 1: who is leaving -->
     <div class="card">
-      <h3><span class="step-n">1</span><span data-i18n="s1_title">מי עוזב?</span></h3>
+      <h3><span class="step-n">1</span><span id="s1Title" data-i18n="s1_title">מי עוזב?</span></h3>
       <div class="sub" data-i18n="s1_sub">בחרו את הדייר/ים שעוזבים — מאותה דירה בלבד.</div>
       <div class="leavelist" id="leaveList"></div>
       <div class="selinfo" id="selInfo"></div>
@@ -103,6 +109,16 @@
     <label class="card leaveonly addonly-card"><input type="checkbox" id="addOnly" onchange="toggleAddOnly()"> <b data-i18n="ao_title">➕ אין דייר שעוזב — רק הוספת דייר</b>
       <span data-i18n="ao_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.</span>
       <span data-i18n="ao_pay" style="display:block;font-size:.82rem;color:#b45309;font-weight:700;margin-top:4px;">💳 הוספת דירה חדשה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.</span></label>
+
+    <!-- 🔁 move within the building -->
+    <label class="card leaveonly move-card"><input type="checkbox" id="moveOnly" onchange="toggleMove()"> <b data-i18n="mv_title">🔁 מעבר דירה בבניין</b>
+      <span data-i18n="mv_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">מסמנים בשלב 1 את הדיירים שעוברים, ומקלידים לאיזו דירה. מספרי הדייר וזיהוי הפנים נשמרים — רק מספר הדירה משתנה.</span></label>
+    <div class="card" id="moveCard" style="display:none">
+      <h3><span class="step-n">2</span><span data-i18n="mv_to_title">לאיזו דירה עוברים?</span></h3>
+      <input id="moveTo" class="mvto" inputmode="numeric" placeholder="60" oninput="updateMoveInfo()">
+      <div id="moveInfo"></div>
+      <label id="moveDelWrap"><input type="checkbox" id="moveDel"> <span id="moveDelTxt"></span></label>
+    </div>
 
     <!-- Step 2: who is entering -->
     <div class="card" id="enterCard">
@@ -146,6 +162,7 @@
       load_empty:'אין דיירים בפנל זה.',
       apt_word:'דירה', sip_word:'מס׳ דייר', noname:'(ללא שם)',
       sel_none:'לא נבחרו דיירים עוזבים.', sel_some:n=>'נבחרו '+n+' דיירים עוזבים · דירה ',
+      mv_s1:'מי עובר דירה?', mv_sel:n=>'נבחרו '+n+' דיירים שעוברים · מדירה ',
       need_leave:'בחרו לפחות דייר אחד שעוזב, או סמנו "אין דייר שעוזב".', ao_title:'➕ אין דייר שעוזב — רק הוספת דייר', ao_sub:'לא בוחרים דייר עוזב — מקלידים את מספר הדירה בטבלת "מי נכנס?". דירה שלא קיימת עדיין תיפתח כדירה חדשה.', ao_pay:'💳 הוספת דירה חדשה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.',
       new_apt:a=>'⚠️ דירה '+a+' לא קיימת בפנל — זו דירה חדשה. הוספת דירה חדשה למערכת עולה בתשלום נוסף של רישיון ועדכון מערכת.',
       confirm_new:'\n\n💳 זו דירה חדשה — הוספתה למערכת כרוכה בתשלום נוסף של רישיון ועדכון מערכת.', need_apt:'הזינו מספר דירה לדייר הנכנס.', confirm_add:(e,a)=>'לשלוח לאישור? דירה '+a+': '+e+' דיירים נכנסים, אף אחד לא עוזב.', need_enter:'הזינו לפחות דייר אחד נכנס.',
@@ -153,6 +170,12 @@
       confirm:(l,e,a)=>'לשלוח לאישור? דירה '+a+': '+l+' עוזבים, '+e+' נכנסים.',
       sending:'שולח…', sent_ok:'✓ נשלח לאישור המנהל', save_err:'שגיאה בשליחה', net_err:m=>'שגיאת רשת: '+m,
       del_title:'הסר',
+      mv_title:'🔁 מעבר דירה בבניין', mv_sub:'מסמנים בשלב 1 את הדיירים שעוברים, ומקלידים לאיזו דירה. מספרי הדייר וזיהוי הפנים נשמרים — רק מספר הדירה משתנה.',
+      mv_to_title:'לאיזו דירה עוברים?', mv_need_to:'הזינו לאיזו דירה עוברים', mv_same:'הדירה החדשה זהה לדירה הנוכחית',
+      mv_empty:a=>'✅ דירה '+a+' ריקה — הדיירים יעברו אליה.', mv_new:a=>'ℹ️ דירה '+a+' עדיין לא קיימת בפנל — היא תיפתח עם הדיירים שעוברים.',
+      mv_has:(a,n)=>'⚠️ בדירה '+a+' גרים היום '+n+' דיירים:', mv_del:(a,n)=>'🗑 מחק את '+n+' הדיירים הקיימים בדירה '+a+' (חיוג, זיהוי פנים ותמונות)',
+      mv_need_del:a=>'בדירה '+a+' יש דיירים — סמנו "מחק את הדיירים הקיימים" כדי להמשיך.',
+      confirm_mv:(n,f,t,d)=>'לשלוח לאישור? '+n+' דיירים עוברים מדירה '+f+' לדירה '+t+'. מספרי הדייר וזיהוי הפנים נשמרים.'+(d?'\n\n🗑 '+d+' הדיירים הקיימים בדירה '+t+' יימחקו מהפנל.':''),
       lo_title:'🚪 אין דייר שנכנס — רק עזיבה', lo_sub:'הדיירים שסומנו יימחקו מהפנל. אם סומנו כל דיירי הדירה — הדירה תוסר מהפנל לגמרי.',
       last_err:'לא ניתן להסיר את הדייר האחרון בדירה — לעדכון השתמש בעדכון דייר רגיל (עוזב + נכנס).',
       confirm_lo:(l,a,all)=>'לשלוח לאישור? דירה '+a+': '+l+' דיירים יימחקו מהפנל, אף אחד לא נכנס.'+(all?'\n\n⚠️ סומנו כל דיירי הדירה — הדירה תוסר מהפנל לגמרי.':'')
@@ -169,6 +192,7 @@
       load_empty:'No residents on this panel.',
       apt_word:'Apt', sip_word:'Res. no.', noname:'(no name)',
       sel_none:'No departing residents selected.', sel_some:n=>n+' departing selected · Apt ',
+      mv_s1:'Who is moving?', mv_sel:n=>n+' residents moving · from apt ',
       need_leave:'Select at least one departing resident, or tick "Nobody is leaving".', ao_title:'➕ Nobody is leaving — just add a resident', ao_sub:'No departing resident — type the apartment number in the "Who is moving in?" table. An apartment that doesn\'t exist yet is opened as a new apartment.', ao_pay:'💳 Adding a new apartment to the system involves an additional charge for a license and a system update.',
       new_apt:a=>'⚠️ Apartment '+a+' does not exist on the panel — this is a new apartment. Adding a new apartment costs an additional license and system update.',
       confirm_new:'\n\n💳 This is a new apartment — adding it involves an additional charge for a license and a system update.', need_apt:'Enter the apartment number for the incoming resident.', confirm_add:(e,a)=>'Send for approval? Apt '+a+': '+e+' incoming, nobody leaving.', need_enter:'Enter at least one incoming resident.',
@@ -176,6 +200,12 @@
       confirm:(l,e,a)=>'Send for approval? Apt '+a+': '+l+' leaving, '+e+' moving in.',
       sending:'Sending…', sent_ok:'✓ Sent for manager approval', save_err:'Send error', net_err:m=>'Network error: '+m,
       del_title:'Remove',
+      mv_title:'🔁 Move to another apartment in the building', mv_sub:'Select the residents who are moving in step 1 and type the new apartment. Resident numbers and face recognition are kept — only the apartment changes.',
+      mv_to_title:'Which apartment are they moving to?', mv_need_to:'Type the apartment they are moving to', mv_same:'The new apartment is the same as the current one',
+      mv_empty:a=>'✅ Apartment '+a+' is empty — the residents will move in.', mv_new:a=>'ℹ️ Apartment '+a+' does not exist on the panel yet — it will be opened with the movers.',
+      mv_has:(a,n)=>'⚠️ Apartment '+a+' currently has '+n+' residents:', mv_del:(a,n)=>'🗑 Delete the '+n+' existing residents of apartment '+a+' (dialing, face recognition and photos)',
+      mv_need_del:a=>'Apartment '+a+' has residents — tick "Delete the existing residents" to continue.',
+      confirm_mv:(n,f,t,d)=>'Send for approval? '+n+' residents move from apartment '+f+' to apartment '+t+'. Resident numbers and face recognition are kept.'+(d?'\n\n🗑 The '+d+' existing residents of apartment '+t+' will be deleted from the panel.':''),
       lo_title:'🚪 Nobody is moving in — leaving only', lo_sub:'The selected residents are deleted from the panel. If all residents of the apartment are selected, the apartment is removed from the panel completely.',
       last_err:'You cannot remove the last resident of an apartment — use a regular update (leaving + moving in).',
       confirm_lo:(l,a,all)=>'Send for approval? Apt '+a+': '+l+' residents deleted from the panel, nobody moving in.'+(all?'\n\n⚠️ All residents of the apartment are selected — the apartment will be removed from the panel.':'')
@@ -249,13 +279,14 @@
     const id = cb.getAttribute('data-id');
     if (cb.checked){ selectedIds.push(id); selApt = apt; }
     else { selectedIds = selectedIds.filter(x=>String(x)!==String(id)); if (!selectedIds.length) selApt = null; }
-    renderLeave(); updateSel(); syncApt();
+    renderLeave(); updateSel(); syncApt(); try { updateMoveInfo(); } catch(e){}
   }
   function selectedContacts(){ return contacts.filter(c=>isSel(c.id)); }
   function updateSel(){
     const el = document.getElementById('selInfo'); if (!el) return;
     const d = tr(), n = selectedIds.length;
-    el.innerHTML = n ? (d.sel_some(n) + '<b>' + esc(selApt) + '</b>') : d.sel_none;
+    el.innerHTML = n ? ((isMove() ? d.mv_sel(n) : d.sel_some(n)) + '<b>' + esc(selApt) + '</b>') : d.sel_none;
+    const t1 = document.getElementById('s1Title'); if (t1) t1.textContent = isMove() ? d.mv_s1 : d.s1_title;
   }
 
   // ── Step 2: entering rows ──
@@ -282,13 +313,42 @@
   function isAddOnly(){ const c=document.getElementById('addOnly'); return !!(c && c.checked); }
   function isLeaveOnly(){ const c=document.getElementById('leaveOnly'); return !!(c && c.checked); }
   // "Nobody is moving in": hide step 2; the two checkboxes exclude each other.
+  function isMove(){ const c=document.getElementById('moveOnly'); return !!(c && c.checked); }
+  function toggleMove(){
+    const on = isMove();
+    if (on && isAddOnly()){ document.getElementById('addOnly').checked = false; toggleAddOnly(); }
+    if (on && isLeaveOnly()){ document.getElementById('leaveOnly').checked = false; toggleLeaveOnly(); }
+    document.getElementById('moveCard').style.display = on ? '' : 'none';
+    document.getElementById('enterCard').style.display = (on || isLeaveOnly()) ? 'none' : '';
+    if (on){ const t=document.getElementById('moveTo'); if (t) t.focus(); }
+    updateSel(); updateMoveInfo();
+  }
+  function moveTargets(){
+    const to = aptNorm(document.getElementById('moveTo').value);
+    if (!to) return [];
+    return contacts.filter(c => aptNorm(c.call_number) === to && !isSel(c.id));
+  }
+  function updateMoveInfo(){
+    const box=document.getElementById('moveInfo'), wrap=document.getElementById('moveDelWrap'); if (!box) return;
+    const d=tr(), toRaw=String(document.getElementById('moveTo').value||'').trim();
+    wrap.style.display='none';
+    if (!isMove() || !toRaw){ box.innerHTML=''; return; }
+    if (selApt!==null && aptNorm(toRaw)===aptNorm(selApt)){ box.innerHTML='<span style="color:#b91c1c;font-weight:700;">'+esc(d.mv_same)+'</span>'; return; }
+    const t = moveTargets();
+    if (!t.length){ box.innerHTML = esc(isNewApartment(toRaw) ? d.mv_new(toRaw) : d.mv_empty(toRaw)); document.getElementById('moveDel').checked=false; return; }
+    box.innerHTML = '<div style="font-weight:700;color:#b45309;margin-bottom:4px;">'+esc(d.mv_has(toRaw, t.length))+'</div>' + t.map(c=>'<span class="tg">'+esc(c.name||d.noname)+' · '+esc(c.sip_number)+'</span>').join('');
+    document.getElementById('moveDelTxt').textContent = d.mv_del(toRaw, t.length);
+    wrap.style.display='block';
+  }
   function toggleLeaveOnly(){
     const on = isLeaveOnly();
+    if (on && isMove()){ document.getElementById('moveOnly').checked = false; toggleMove(); }
     if (on && isAddOnly()){ document.getElementById('addOnly').checked = false; toggleAddOnly(); }
     document.getElementById('enterCard').style.display = on ? 'none' : '';
   }
   function toggleAddOnly(){
     const on = isAddOnly();
+    if (on && isMove()){ document.getElementById('moveOnly').checked = false; toggleMove(); }
     if (on && isLeaveOnly()){ document.getElementById('leaveOnly').checked = false; toggleLeaveOnly(); }
     if (on){ selectedIds = []; selApt = null; renderLeave(); updateSel(); }
     document.getElementById('leaveList').classList.toggle('off', on);
@@ -322,6 +382,27 @@
     if (!addOnly && !leaving.length){ msg(d.need_leave, false); return; }
     const apt = addOnly ? String((document.querySelector('#enterRows .f-apt')||{}).value||'').trim() : selApt;
     if (addOnly && !apt){ msg(d.need_apt, false); const f=document.querySelector('#enterRows .f-apt'); if (f) f.focus(); return; }
+    if (isMove()) {
+      const to = String(document.getElementById('moveTo').value||'').trim();
+      if (!to){ msg(d.mv_need_to, false); document.getElementById('moveTo').focus(); return; }
+      if (aptNorm(to)===aptNorm(selApt)){ msg(d.mv_same, false); return; }
+      const targets = moveTargets();
+      const del = !!document.getElementById('moveDel').checked;
+      if (targets.length && !del){ msg(d.mv_need_del(to), false); return; }
+      if (!confirm(d.confirm_mv(leaving.length, selApt, to, targets.length))) return;
+      const btns = document.querySelectorAll('.b'); btns.forEach(b=>b.disabled=true);
+      msg(d.sending, true);
+      try{
+        const r = await fetch('/api/installer/resident-swap/save', { method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ phoneNumber: PHONE, mac: MAC, panelLabel: LABEL, apartment: selApt, move: true, toApartment: to, deleteExisting: del && targets.length > 0,
+            moving: leaving.map(c=>({ name:c.name, sip:c.sip_number, contactId:c.id })),
+            leaving: targets.map(c=>({ name:c.name, sip:c.sip_number, contactId:c.id })), entering: [] }) }).then(x=>x.json());
+        if (!r.success){ msg(r.error || d.save_err, false); }
+        else { msg(d.sent_ok, true); selectedIds = []; selApt = null; document.getElementById('moveTo').value=''; document.getElementById('moveOnly').checked=false; toggleMove(); renderLeave(); updateSel(); }
+      }catch(e){ msg(d.net_err(e.message), false); }
+      finally{ btns.forEach(b=>b.disabled=false); }
+      return;
+    }
     if (isLeaveOnly()) {
       const inApt = contacts.filter(c => String(c.call_number||'').trim() === String(selApt));
       const all = leaving.length >= inApt.length;

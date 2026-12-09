@@ -1111,6 +1111,51 @@ async function applySwapToPanel(cleanMac, swap) {
     return m ? m.id : null;
   });
 
+  // 🔁 Move within the building: delete the target apartment's residents (if asked), then PATCH only the
+  // apartment (call_number) of the moving contacts — SIP numbers stay, so apps keep working; faces untouched.
+  if (swap.move) {
+    const to = prPad2(swap.toApartment);
+    const moving = Array.isArray(swap.moving) ? swap.moving : [];
+    const findId = m => (m.contactId != null && m.contactId !== '' && contacts.some(c => String(c.id) === String(m.contactId)))
+      ? m.contactId : ((contacts.find(c => String(c.sip_number) === String(m.sip)) || {}).id);
+    const moveIds = moving.map(findId);
+    if (moveIds.some(x => x == null)) { rep.error = 'חלק מהדיירים שעוברים לא נמצאו בפנל'; return rep; }
+    const moveSet = new Set(moveIds.map(String));
+    const inTarget = contacts.filter(c => prPad2(c.call_number) === to && !moveSet.has(String(c.id)));
+    const delSet = new Set(leavingIds.filter(x => x != null).map(String));
+    const stay = inTarget.filter(c => !delSet.has(String(c.id)));
+    if (stay.length) { rep.error = 'בדירה ' + swap.toApartment + ' יש דיירים שלא סומנו למחיקה (' + stay.map(c => c.name).join(', ') + ')'; return rep; }
+    // 1) delete the existing residents of the target apartment (SIPs reserved 6 months, like a departure)
+    const toDel = inTarget.filter(c => delSet.has(String(c.id)));
+    if (toDel.length) {
+      const out = await panelBatchDeleteCurl(host, port, toDel.map(c => c.id));
+      if (!out.ok) { rep.error = 'מחיקת הדיירים הקיימים בדירה ' + swap.toApartment + ' נכשלה'; return rep; }
+      rep.deleted = toDel.length; rep.departed = [];
+      for (const c of toDel) {
+        try {
+          await db.saveResidentDeparture({ mac: cleanMac, phoneNumber: swap.phoneNumber, panelLabel: swap.panelLabel,
+            name: c.name || '', sip: c.sip_number, apartment: c.call_number, contact: c, swapId: String(swap._id || ''), by: swap.phoneNumber });
+          rep.departed.push({ name: c.name || '', sip: String(c.sip_number || '') });
+        } catch (e) {}
+      }
+    }
+    // 2) move: same contact, new call_number
+    const from = prPad2(swap.apartment);
+    rep.moved = [];
+    for (const id of moveIds) {
+      const c = contacts.find(x => String(x.id) === String(id)) || {};
+      const contact = { name: c.name || '', sip_account_id: c.sip_account_id || 2, call_number: to, sip_number: String(c.sip_number || ''),
+        contact_group_id: c.contact_group_id || 1, top: String(c.top == null ? 'false' : c.top), email: c.email || '' };
+      const out = await panelPatchContactCurl(host, port, id, contact);
+      if (out.ok) { rep.edited++; rep.moved.push({ name: c.name || '', sip: String(c.sip_number || ''), from, to }); }
+      else rep.failed++;
+      rep.assignments.push({ name: c.name || '', apartment: to, sip: String(c.sip_number || ''), phone: '' });
+    }
+    rep.apartmentRemoved = contacts.filter(c => prPad2(c.call_number) === from).every(c => moveSet.has(String(c.id)));
+    if (!rep.moved.length) rep.error = 'העברת הדיירים לדירה החדשה נכשלה';
+    return rep;
+  }
+
   // Leave-only ("עזיבה בלבד"): no one moves in. Never empty an apartment completely;
   // snapshot each departing contact (SIP reserved ~6 months) before deleting it.
   if (swap.leaveOnly) {
@@ -1329,6 +1374,28 @@ app.post('/api/installer/resident-swap/save', async (req, res) => {
       sip: String((e && e.sip) != null ? e.sip : '').trim().slice(0, 10)   // preview SIP computed at submit
     })).filter(e => e.firstName || e.lastName);
     const leaveOnly = !!req.body.leaveOnly;   // "אין דייר שנכנס" — residents leave, nobody moves in
+    // 🔁 "מעבר דירה בבניין": residents change apartment, keeping their SIP + face.
+    if (req.body.move) {
+      const toApartment = String(req.body.toApartment || '').trim().slice(0, 20);
+      const moving = (Array.isArray(req.body.moving) ? req.body.moving : []).map(m => ({
+        name: String((m && m.name) || '').trim().slice(0, 80),
+        sip: String((m && m.sip) != null ? m.sip : '').trim(),
+        contactId: (m && m.contactId != null) ? m.contactId : null
+      }));
+      const aptN = a => String(a || '').trim().replace(/^0+(?=\d)/, '');
+      if (!moving.length) return res.status(400).json({ success: false, error: 'בחרו את הדיירים שעוברים' });
+      if (!toApartment) return res.status(400).json({ success: false, error: 'הזינו לאיזו דירה עוברים' });
+      if (aptN(toApartment) === aptN(apartment)) return res.status(400).json({ success: false, error: 'הדירה החדשה זהה לדירה הנוכחית' });
+      const deleteExisting = !!req.body.deleteExisting;
+      for (const a of [apartment, toApartment]) {
+        const p = await db.listPendingSwapsFor(cleanMac, a);
+        if (p.length) return res.status(409).json({ success: false, duplicate: true, error: 'יש כבר בקשה ממתינה לדירה ' + a + ' — המתן לאישור המנהל' });
+      }
+      const rec = await db.saveResidentSwap({ mac: cleanMac, phoneNumber, panelLabel: req.body.panelLabel, apartment,
+        leaving: deleteExisting ? leaving : [], entering: [], move: true, toApartment, moving, deleteExisting, by: phoneNumber });
+      try { await logActivity({ phoneNumber, action: 'resident_move_submit', mac: cleanMac, details: { from: apartment, to: toApartment, moving: moving.length, deleted: deleteExisting ? leaving.length : 0 }, success: true }); } catch (e) {}
+      return res.json({ success: true, id: String(rec._id) });
+    }
     if (leaveOnly) {
       if (!leaving.length) return res.status(400).json({ success: false, error: 'בחרו לפחות דייר אחד שעוזב' });
       entering.length = 0;
@@ -1397,7 +1464,8 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
       // Dated history on the panel's resident doc: leaving, entering, intercom + date.
       try {
         await db.addResidentHistory(swap.mac, {
-          event: swap.leaveOnly ? 'leave' : ((report && !report.error && !report.failed) ? 'swap' : 'swap_partial'),
+          event: swap.move ? 'move' : (swap.leaveOnly ? 'leave' : ((report && !report.error && !report.failed) ? 'swap' : 'swap_partial')),
+          toApartment: swap.move ? swap.toApartment : undefined, moved: swap.move ? (report && report.moved || []).map(m => m.name + ' (' + m.sip + ')') : undefined,
           by: username, apartment: swap.apartment, panelLabel: swap.panelLabel || '',
           leaving: (swap.leaving || []).map(l => (l.name || '') + (l.sip ? ' (' + l.sip + ')' : '')),
           entering: (report && report.assignments || []).map(a => a.name + ' (' + a.sip + ')'),
@@ -1409,7 +1477,7 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
     // Departing residents: delete their registration photo from Cloudinary (panel faces are NOT touched).
     let photos = null;
     if (status === 'approved' && (swap.leaving || []).length) {
-      try { photos = await deleteDepartedResidentPhotos(buildingCode, swap.apartment, swap.leaving, swap.mac); }
+      try { photos = await deleteDepartedResidentPhotos(buildingCode, swap.move ? swap.toApartment : swap.apartment, swap.leaving, swap.mac); }
       catch (e) { photos = [{ name: '', result: 'error', error: e.message }]; }
       if (report && typeof report === 'object') report.photos = photos;
       // …and delete their face from the panel(s) so the door no longer opens for them (HAR: POST /api/v1/access/batchdelete {list:[id]}).
@@ -1429,6 +1497,10 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
         faces = await deleteDepartedFacesFromPanels(macs, leavingForFaces, skip, buildingCode);
       } catch (e) { faces = [{ name: '', result: 'error', error: e.message }]; }
       if (report && typeof report === 'object') report.faces = faces;
+    }
+    // 🔁 Move: the movers' face-registration records (and family members they added) get the new apartment.
+    if (status === 'approved' && swap.move && buildingCode && report && !report.error) {
+      try { report.recordsMoved = await moveResidentRecords(buildingCode, swap); } catch (e) {}
     }
     const updated = await db.setResidentSwapStatus(id, status, username, report, buildingCode ? { buildingCode } : null);
     // Auto-clean: on approve, reject other pending requests that are an EXACT copy of this one.
@@ -6018,6 +6090,11 @@ async function residentListRowsForMac(mac) {
   for (const sw of swaps) {
     const outSips = new Set((sw.leaving || []).map(l => String(l.sip || '')).filter(Boolean));
     if (outSips.size) rows = rows.filter(r => !outSips.has(r.sip));
+    if (sw.move) {   // moved residents keep their row (and phone), only the apartment changes
+      const mv = new Set((sw.moving || []).map(m => String(m.sip || '')).filter(Boolean));
+      rows.forEach(r => { if (mv.has(r.sip)) r.apartment = sw.toApartment; });
+      continue;
+    }
     const asg = (sw.applyReport && sw.applyReport.assignments) || [];
     (sw.entering || []).forEach((e, i) => {
       const a = asg.find(x => x && e.phone && regNormPhone(x.phone) === regNormPhone(e.phone)) || asg[i] || {};
@@ -6030,6 +6107,29 @@ function buildingPanelMacs(building) {
   return [...new Set([building && building.mac, ...(((building && building.panels) || []).map(p => p && p.mac))]
     .filter(Boolean).map(m => String(m).replace(/[:\-\s]/g, '').toUpperCase()))];
 }
+// Move within the building: update the registration records of the residents who moved (matched by phone via
+// their SIP in the list, else by full name in the old apartment) + family members they added.
+async function moveResidentRecords(buildingCode, swap) {
+  const col = (await require('./db').connectDB()).collection('residents');
+  const all = await col.find({ buildingCode }).toArray();
+  const aptN = a => String(a == null ? '' : a).trim().replace(/^0+(?=\d)/, '');
+  const norm = x => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let rows = []; try { rows = await residentListRowsForMac(swap.mac); } catch (e) {}
+  const to = String(swap.toApartment || '').trim();
+  const ids = new Set(), phones = new Set();
+  for (const m of (swap.moving || [])) {
+    const row = rows.find(r => r.sip && String(r.sip) === String(m.sip));
+    const ph = row && regNormPhone(row.phone);
+    let hits = ph && ph.length >= 7 ? all.filter(r => regNormPhone(r.phone) === ph) : [];
+    if (!hits.length) hits = all.filter(r => !r.familyMember && norm((r.firstName || '') + ' ' + (r.lastName || '')) === norm(m.name) && (!r.apartment || aptN(r.apartment) === aptN(swap.apartment)));
+    hits.forEach(r => { ids.add(String(r._id)); if (r.phone) phones.add(regNormPhone(r.phone)); });
+  }
+  all.filter(r => r.familyMember && phones.has(regNormPhone(r.parentPhone))).forEach(r => ids.add(String(r._id)));
+  const targets = all.filter(r => ids.has(String(r._id)));
+  for (const r of targets) await col.updateOne({ _id: r._id }, { $set: { apartment: to, movedAt: new Date(), movedFrom: r.apartment || '' } });
+  return targets.length;
+}
+
 // Debug (read-only): why a phone is / isn't allowed in 'list' mode. Shows, per panel of the building, the list
 // status, each list row, and what every approved עדכון דייר removed/added. Phones are masked (last 4 digits).
 app.get('/api/manager/list-debug', async (req, res) => {

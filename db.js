@@ -1207,6 +1207,12 @@ async function saveResidentSwap(doc) {
     leaving: Array.isArray(doc.leaving) ? doc.leaving : [],
     entering: Array.isArray(doc.entering) ? doc.entering : [],
     leaveOnly: !!doc.leaveOnly,
+    // 🔁 move within the building: `moving` change apartment (keep SIP + face); `leaving` = residents of the
+    // target apartment deleted (only when deleteExisting).
+    move: !!doc.move,
+    toApartment: doc.move ? String(doc.toApartment || '').trim() : undefined,
+    moving: doc.move && Array.isArray(doc.moving) ? doc.moving : undefined,
+    deleteExisting: doc.move ? !!doc.deleteExisting : undefined,
     status: 'pending',
     by: doc.by || '',
     createdAt: now,
@@ -1258,7 +1264,8 @@ function swapSignature(s) {
   const n = v => String(v || '').trim().replace(/\s+/g, ' ');
   const leaving = (s.leaving || []).map(l => n(l.sip) || n(l.name)).sort().join('|');
   const entering = (s.entering || []).map(e => n((e.firstName || '') + ' ' + (e.lastName || ''))).sort().join('|');
-  return [n(s.mac).toUpperCase(), n(s.apartment), leaving, entering].join('#');
+  const moving = s.move ? 'move>' + n(s.toApartment) + ':' + (s.moving || []).map(m => n(m.sip) || n(m.name)).sort().join('|') : '';
+  return [n(s.mac).toUpperCase(), n(s.apartment), leaving, entering, moving].join('#');
 }
 async function listResidentSwapsByBuilding(buildingCode, status) {
   await connectDB();

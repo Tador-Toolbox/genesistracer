@@ -4931,6 +4931,13 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       else if (!out.length) type = ['➕ הוספת דייר לדירה קיימת', '#16a34a', '#f0fdf4'];
       else type = ['🔄 החלפת דיירים', '#2563eb', '#eff6ff'];
       const label = (t, n, col) => `<span style="display:inline-block;min-width:92px;font-size:12px;font-weight:800;color:${col};">${t} (${n})</span>`;
+      if (s.move) {   // 🔁 move within the building
+        const mv = (s.moving || []).map(m => chip(v2SecEsc(m.name || '—'), m.sip ? 'מס׳ ' + v2SecEsc(m.sip) : '', '#2563eb', '#eff6ff', false));
+        return `<div style="margin-bottom:6px;"><span style="display:inline-block;padding:2px 10px;border-radius:12px;background:#eff6ff;color:#2563eb;font-size:12px;font-weight:800;">🔁 מעבר דירה בבניין: ${v2SecEsc(s.apartment)} ← ${v2SecEsc(s.toApartment)}</span></div>`
+          + `<div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:3px;">${label('🔁 עוברים', mv.length, '#2563eb')}${mv.join('')}</div>`
+          + (out.length ? `<div style="display:flex;flex-wrap:wrap;align-items:center;">${label('🗑 נמחקים מדירה ' + v2SecEsc(s.toApartment), out.length, '#dc2626')}${out.join('')}</div>` : '')
+          + `<div style="font-size:11px;color:var(--text-dim);margin-top:5px;">מספרי הדייר וזיהוי הפנים של העוברים נשמרים · 📅 ${dt || '—'}</div>`;
+      }
       return `<div style="margin-bottom:6px;"><span style="display:inline-block;padding:2px 10px;border-radius:12px;background:${type[2]};color:${type[1]};font-size:12px;font-weight:800;">${type[0]}</span></div>`
         + (out.length ? `<div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:3px;">${label('🚪 עוזבים', out.length, '#dc2626')}${out.join('')}</div>` : '')
         + (ins.length ? `<div style="display:flex;flex-wrap:wrap;align-items:center;">${label('✅ נכנסים', ins.length, '#16a34a')}${ins.join('')}</div>` : '')
@@ -5071,6 +5078,11 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
           const fc = (r.faces || []);
           const fcTxt = fc.length ? ('\n🧑 זיהוי פנים בפנל: ' + fc.map(p => p.name + ' — ' + ({ deleted: 'הפנים נמחקו מזיכרון הפנל', not_found: 'לא נמצאו פנים בשם הזה', ambiguous: 'יותר מאחד בשם הזה, לא נמחק', panel_offline: 'הפנל לא מחובר' }[p.result] || ('שגיאה ' + (p.error || '')))).join(' · ')) : '';
           if (r.error) alert('⚠ אושר אך ההחלה בפנל נכשלה: ' + r.error + '\nאפשר לנסות שוב.');
+          else if (r.moved) alert('🔁 עברו דירה (מספרי דייר וזיהוי פנים נשמרו): ' + r.moved.map(x => x.name + ' (' + x.sip + ') ' + x.from + '→' + x.to).join(', ')
+            + (r.failed ? '\n⚠ נכשלו: ' + r.failed : '')
+            + (r.departed && r.departed.length ? '\n🗑 נמחקו מהדירה החדשה: ' + r.departed.map(x => x.name + ' (' + x.sip + ')').join(', ') : '')
+            + (r.apartmentRemoved ? '\n🏚️ הדירה הישנה התרוקנה — כבר לא קיימת בפנל.' : '')
+            + (r.recordsMoved ? '\n📋 רישומי זיהוי פנים שעודכנו לדירה החדשה: ' + r.recordsMoved : '') + phTxt + fcTxt);
           else if (r.departed) alert('🚪 הוסרו מהפנל: ' + r.departed.map(x => x.name + ' (' + x.sip + ')').join(', ') + (r.apartmentRemoved ? '\n🏚️ כל דיירי הדירה הוסרו — הדירה כבר לא קיימת בפנל.' : '') + phTxt + fcTxt + (d.duplicatesRejected ? ('\n🧹 ' + d.duplicatesRejected + ' בקשות כפולות נדחו אוטומטית') : ''));
           else alert('✓ בוצע בפנל — עודכנו: ' + (r.edited || 0) + ', נוספו: ' + (r.created || 0) + ', נמחקו: ' + (r.deleted || 0) + (r.failed ? (' , נכשלו: ' + r.failed) : '') + phTxt + fcTxt + (d.duplicatesRejected ? ('\n🧹 ' + d.duplicatesRejected + ' בקשות כפולות נדחו אוטומטית') : ''));
         }
