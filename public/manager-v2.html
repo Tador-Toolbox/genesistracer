@@ -5536,6 +5536,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             <div class="seg" id="sortSeg"><button id="srtNum" onclick="setSort('num')">מס׳ דייר</button><button id="srtApt" onclick="setSort('apt')">לפי דירה</button></div>
             <div class="seg" id="sysSeg"><button id="sysOn" onclick="setSys(1)">כולל שורות מערכת</button><button id="sysOff" onclick="setSys(0)">דיירים בלבד</button></div>
             <div class="seg" id="pickSeg"><button id="pkOn" onclick="setPick(!PICK)">☑️ בחירת דיירים</button><button id="pkAll" onclick="pickAll(1)">סמן הכל</button><button id="pkNone" onclick="pickAll(0)">נקה</button></div><span class="pkinfo" id="pkInfo"></span>
+            <input id="waPh" placeholder="טלפון (לא חובה)" inputmode="tel" style="width:130px;padding:7px;border:1px solid #ddd;border-radius:8px;font-family:inherit;"><button id="waBtn" onclick="sendWa()" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;font-family:inherit;">💬 WhatsApp</button>
             <button class="prt" onclick="window.print()">🖨️</button>
           </div>
           <div id="root"></div>
@@ -5569,6 +5570,20 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             function pickAll(on){ PICKED = {}; if (on) (DATA && DATA.form || []).forEach(function(r){ if (SYS || !isSysRow(r)) PICKED[pkey(r)] = 1; }); if (on) PICK = true; render(CURL); }
             document.addEventListener("change", function(e){ var k = e.target && e.target.getAttribute && e.target.getAttribute("data-k"); if (k == null) return; if (e.target.checked) PICKED[k] = 1; else delete PICKED[k]; render(CURL); });
             var CURL = "he";
+            // 💬 WhatsApp Web: the resident form as text (ticked residents only when any are ticked) + VoIPBell QR link.
+            function waRows(){ var d=DATA; if(!d||!d.form) return []; var rows=sortedForm(SYS ? d.form : d.form.filter(function(r){return !isSysRow(r);}));
+              if(pickedCount()>0) rows=rows.filter(function(r){return !!PICKED[pkey(r)];}); return rows; }
+            function sendWa(){
+              var t=T[CURL], d=DATA, NL=String.fromCharCode(10), he=CURL==="he", L=[];
+              L.push("*"+t.formTitle+"*"); if(d.addr) L.push(d.addr); L.push("");
+              waRows().forEach(function(r){ L.push("• "+r.name+" — "+(he?"דירה ":"Apt ")+r.apt+" — "+(he?"מספר דייר: ":"Resident no.: ")+"*"+r.num+"*"); });
+              L.push(""); L.push(t.fNote);
+              var vb=(d.items||[]).filter(function(it){return it.kind==="voipbell" && it.data;})[0];
+              if(vb){ L.push(""); L.push((he?"ברקוד VoIPBell להוספת סופטפון: ":"VoIPBell QR to add the softphone: ")+qr(vb.data,400)); }
+              var ph=(document.getElementById("waPh").value||"").split("").filter(function(c){return c>="0"&&c<="9";}).join("");
+              if(ph.charAt(0)==="0") ph="972"+ph.slice(1);
+              window.open("https://web.whatsapp.com/send?"+(ph?"phone="+ph+"&":"")+"text="+encodeURIComponent(L.join(NL)),"_blank");
+            }
             function render(lang){
               CURL = lang;
               var sn=document.getElementById("srtNum"), sa=document.getElementById("srtApt");
@@ -5579,6 +5594,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               if (y1 && y0) { y1.className=(SYS?"on":""); y0.className=(SYS?"":"on");
                 y1.textContent = lang==="he" ? "כולל שורות מערכת" : "With system rows"; y0.textContent = lang==="he" ? "דיירים בלבד" : "Residents only";
                 var ys=document.getElementById("sysSeg"); if (ys) ys.style.display = (DATA && DATA.form && DATA.form.some(isSysRow)) ? "" : "none"; }
+              var wp=document.getElementById("waPh"); if (wp) wp.placeholder = (lang==="he" ? "טלפון (לא חובה)" : "Phone (optional)");
               var pk1=document.getElementById("pkOn"), pk2=document.getElementById("pkAll"), pk3=document.getElementById("pkNone"), pki=document.getElementById("pkInfo");
               if (pk1) { pk1.className=(PICK?"on":""); pk1.textContent = lang==="he" ? "☑️ בחירת דיירים" : "☑️ Pick residents";
                 pk2.textContent = lang==="he" ? "סמן הכל" : "Select all"; pk3.textContent = lang==="he" ? "נקה" : "Clear";
