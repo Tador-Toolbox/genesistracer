@@ -5544,7 +5544,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             var DATA = ${JSON.stringify(DATA)};
             var T = ${JSON.stringify(T)};
             function qr(d,s){return "https://api.qrserver.com/v1/create-qr-code/?size="+s+"x"+s+"&margin=8&data="+encodeURIComponent(d);}
-            function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c];});}
+            function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c];});}
             function sub(t,it){if(it.kind==="committee")return t.codeLbl+": "+it.code+" · "+t.pwLbl+": "+it.password;if(it.kind==="voipbell")return t.softphoneLbl+it.account;return it.addr;}
             // Resident form order: by resident number (default) or by apartment (first → last apartment).
             var SORT = "num"; try { if (localStorage.getItem("qrFormSort") === "apt") SORT = "apt"; } catch (e) {}
@@ -5587,11 +5587,11 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
                 var pdf=new window.jspdf.jsPDF({unit:"mm", format:"a4", orientation:"portrait"}), W=210, H=297, M=6;
                 for (var i=0;i<pages.length;i++){
                   var el=pages[i];
-                  var opt={quality:0.92, pixelRatio:2, backgroundColor:"#ffffff", cacheBust:false, width:el.offsetWidth, height:el.offsetHeight, style:{margin:"0", maxWidth:"none"},
+                  var opt={quality:0.92, pixelRatio:2, backgroundColor:"#ffffff", cacheBust:false, width:el.offsetWidth, height:el.offsetHeight, style:{margin:"0", maxWidth:"none"}, filter:function(n){ return !(n.classList && n.classList.contains("pk")); },
                     imagePlaceholder:"data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="};
                   // A QR image that never loads must not hang the whole PDF: after 20s retry this page without external images.
                   var url=await Promise.race([ window.htmlToImage.toJpeg(el, opt), new Promise(function(ok){ setTimeout(function(){ ok(null); }, 20000); }) ]);
-                  if (!url) { opt.filter=function(n){ return !(n.tagName==="IMG" && String(n.src).indexOf("http")===0 && String(n.src).indexOf(location.host)<0); }; url=await window.htmlToImage.toJpeg(el, opt); }
+                  if (!url) { opt.filter=function(n){ return !(n.classList && n.classList.contains("pk")) && !(n.tagName==="IMG" && String(n.src).indexOf("http")===0 && String(n.src).indexOf(location.host)<0); }; url=await window.htmlToImage.toJpeg(el, opt); }
                   var r=Math.min((W-2*M)/el.offsetWidth, (H-2*M)/el.offsetHeight), w=el.offsetWidth*r, h=el.offsetHeight*r;
                   if (i) pdf.addPage();
                   pdf.addImage(url, "JPEG", (W-w)/2, M, w, h);
@@ -5607,7 +5607,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               waRows().forEach(function(r){ L.push("• "+r.name+" — "+(he?"דירה ":"Apt ")+r.apt+" — "+(he?"מספר דייר: ":"Resident no.: ")+"*"+r.num+"*"); });
               L.push(""); L.push(t.fNote);
               var vb=(d.items||[]).filter(function(it){return it.kind==="voipbell" && it.data;})[0];
-              if(vb){ L.push(""); L.push((he?"ברקוד VoIPBell להוספת סופטפון: ":"VoIPBell QR to add the softphone: ")+qr(vb.data,400)); }
+              if(vb){ L.push(""); L.push((he?"ברקוד לסריקה על מנת להירשם לפנל האינטרקום: ":"QR to scan to register to the intercom panel: ")+qr(vb.data,400)); }
               return L.join(String.fromCharCode(10));
             }
             // 💬 WhatsApp: builds the PDF of what's on screen (ticked residents only), downloads it and opens the chat
@@ -5620,7 +5620,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               var mobile=/Android|iPhone|iPad/i.test(navigator.userAgent);
               var waWin = mobile ? null : window.open("about:blank","_blank");   // open now, while the click still counts
               btn.disabled=true; btn.textContent=he?"⏳ מכין PDF…":"⏳ Making PDF…";
-              var blob=null; try { blob=await makePdf(); } catch(e) { blob=null; }
+              var blob=null, perr=""; try { blob=await makePdf(); } catch(e) { blob=null; perr=String((e && (e.message || e.type)) || e).slice(0,60); try { console.error("PDF failed", e); } catch(x) {} }
               if (blob && mobile && navigator.canShare) {
                 var f=new File([blob], pdfName(), {type:"application/pdf"});
                 if (navigator.canShare({files:[f]})) { try { await navigator.share({files:[f], text:waText(true)}); btn.disabled=false; btn.textContent="💬 WhatsApp"; return; } catch(e) {} }
@@ -5629,7 +5629,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               var url="https://web.whatsapp.com/send?"+(ph?"phone="+ph+"&":"")+"text="+encodeURIComponent(waText(!!blob));
               if (waWin) waWin.location.href=url; else window.open(url,"_blank");
               btn.disabled=false;
-              btn.textContent = blob ? (he?"✅ ה-PDF ירד — גרור אותו לצ'אט":"✅ PDF downloaded — drag it into the chat") : (he?"⚠️ PDF נכשל — נשלח טקסט":"⚠️ PDF failed — text sent");
+              btn.textContent = blob ? (he?"✅ ה-PDF ירד — גרור אותו לצ'אט":"✅ PDF downloaded — drag it into the chat") : ((he?"⚠️ PDF נכשל — נשלח טקסט":"⚠️ PDF failed — text sent")+(perr?" ("+perr+")":""));
               setTimeout(function(){ btn.textContent="💬 WhatsApp"; }, 8000);
             }
             function render(lang){
