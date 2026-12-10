@@ -182,9 +182,9 @@ async function getQrForAccount(account) {
 
     // Fetch the list, parsing to JSON; one re-login + retry if it comes back as
     // HTML / a redirect / the login page (non-JSON).
-    async function fetchList() {
+    async function fetchList(search) {
       await ensureLogin();
-      const res = await vbGet(listUrl(acct), { 'X-Requested-With': 'XMLHttpRequest', Referer: `${VB_URL}/index.php?p=intercom` });
+      const res = await vbGet(listUrl(search || acct), { 'X-Requested-With': 'XMLHttpRequest', Referer: `${VB_URL}/index.php?p=intercom` });
       if (typeof res.data === 'object' && res.data && res.data.data) return res.data;       // already JSON
       if (typeof res.data === 'string') { try { return JSON.parse(res.data); } catch (e) {} }
       return null; // not JSON (redirect/login/html)
@@ -194,9 +194,17 @@ async function getQrForAccount(account) {
     if (!data) { dbg('list:not-json → re-login+retry'); session.ts = 0; data = await fetchList(); }
     if (!data) throw new Error('Unexpected VoIPBell list response (not JSON) — see voipbell-debug');
 
-    const rows = (data && data.data) || [];
+    let rows = (data && data.data) || [];
     dbg('list:ok', { rows: rows.length, names: rows.slice(0, 5).map(r => r.name) });
-    const row = rows.find(r => String(r.name).trim().toLowerCase() === acct.toLowerCase()) || rows[0];
+    const exact = rr => rr.find(r => String(r.name).trim().toLowerCase() === acct.toLowerCase());
+    // The VoIPBell search is case-sensitive ("T98_5_007" finds nothing, the account is "t98_5_007") —
+    // retry in lowercase. Only an EXACT name match counts: never fall back to another account's QR.
+    if (!exact(rows) && acct !== acct.toLowerCase()) {
+      const d2 = await fetchList(acct.toLowerCase());
+      rows = (d2 && d2.data) || [];
+      dbg('list:lowercase', { rows: rows.length, names: rows.slice(0, 5).map(r => r.name) });
+    }
+    const row = exact(rows);
     if (!row) { dbg('row:not-found', { account: acct, got: rows.map(r => r.name) }); throw new Error(`VoIPBell account "${acct}" not found`); }
 
     const idm = String(row.action).match(/print=(\d+)/);
