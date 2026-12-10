@@ -64,6 +64,10 @@
   .leaveonly input{width:18px;height:18px;accent-color:#e8001c;vertical-align:middle;margin-inline-end:6px}
   .addonly-card input{accent-color:#2e9e3f}
   .move-card input[type=checkbox]{accent-color:#2563eb}
+  .rename-card input[type=checkbox]{accent-color:#7c3aed}
+  #renameRows .rnrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line,#eee)}
+  #renameRows .rnold{flex:1 1 160px;font-weight:700;color:#6b7280}
+  #renameRows input{flex:1 1 200px;padding:9px 10px;border:1.5px solid var(--line,#e5e7eb);border-radius:9px;font-size:.95rem;font-family:inherit}
   #moveCard .mvto{width:110px;padding:9px 10px;border:1.5px solid var(--line,#e5e7eb);border-radius:9px;font-size:1rem;text-align:center;font-family:inherit}
   #moveInfo{margin-top:10px;font-size:.88rem}
   #moveInfo .tg{display:inline-block;margin:2px 0 2px 6px;padding:3px 9px;border-radius:14px;background:#fef2f2;color:#b91c1c;font-weight:700;font-size:.82rem}
@@ -113,6 +117,13 @@
     <!-- 🔁 move within the building -->
     <label class="card leaveonly move-card"><input type="checkbox" id="moveOnly" onchange="toggleMove()"> <b data-i18n="mv_title">🔁 מעבר דירה בבניין</b>
       <span data-i18n="mv_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">מסמנים בשלב 1 את הדיירים שעוברים, ומקלידים לאיזו דירה. מספרי הדייר וזיהוי הפנים נשמרים — רק מספר הדירה משתנה.</span></label>
+    <!-- ✏️ rename -->
+    <label class="card leaveonly rename-card"><input type="checkbox" id="renameOnly" onchange="toggleRename()"> <b data-i18n="rn_title">✏️ שינוי שם</b>
+      <span data-i18n="rn_sub" style="display:block;font-size:.8rem;color:var(--muted);margin-top:2px;">מסמנים בשלב 1 את מי שרוצים לשנות לו את השם, ומקלידים שם חדש. מספר הדייר, הדירה וזיהוי הפנים לא משתנים.</span></label>
+    <div class="card" id="renameCard" style="display:none">
+      <h3><span class="step-n">2</span><span data-i18n="rn_new_title">השם החדש</span></h3>
+      <div id="renameRows"></div>
+    </div>
     <div class="card" id="moveCard" style="display:none">
       <h3><span class="step-n">2</span><span data-i18n="mv_to_title">לאיזו דירה עוברים?</span></h3>
       <input id="moveTo" class="mvto" inputmode="numeric" placeholder="60" oninput="updateMoveInfo()">
@@ -170,6 +181,10 @@
       confirm:(l,e,a)=>'לשלוח לאישור? דירה '+a+': '+l+' עוזבים, '+e+' נכנסים.',
       sending:'שולח…', sent_ok:'✓ נשלח לאישור המנהל', save_err:'שגיאה בשליחה', net_err:m=>'שגיאת רשת: '+m,
       del_title:'הסר',
+      rn_title:'✏️ שינוי שם', rn_sub:'מסמנים בשלב 1 את מי שרוצים לשנות לו את השם, ומקלידים שם חדש. מספר הדייר, הדירה וזיהוי הפנים לא משתנים.',
+      rn_new_title:'השם החדש', rn_pick:'סמנו בשלב 1 את מי שרוצים לשנות לו את השם.', rn_ph:'שם חדש', rn_need:'הזינו שם חדש (שונה מהשם הנוכחי)',
+      rn_s1:'למי משנים את השם?', rn_sel:n=>'נבחרו '+n+' לשינוי שם · דירה ',
+      confirm_rn:list=>'לשלוח לאישור את שינוי השם?\n\n'+list,
       mv_title:'🔁 מעבר דירה בבניין', mv_sub:'מסמנים בשלב 1 את הדיירים שעוברים, ומקלידים לאיזו דירה. מספרי הדייר וזיהוי הפנים נשמרים — רק מספר הדירה משתנה.',
       mv_to_title:'לאיזו דירה עוברים?', mv_need_to:'הזינו לאיזו דירה עוברים', mv_same:'הדירה החדשה זהה לדירה הנוכחית',
       mv_empty:a=>'✅ דירה '+a+' ריקה — הדיירים יעברו אליה.', mv_new:a=>'ℹ️ דירה '+a+' עדיין לא קיימת בפנל — היא תיפתח עם הדיירים שעוברים.',
@@ -200,6 +215,10 @@
       confirm:(l,e,a)=>'Send for approval? Apt '+a+': '+l+' leaving, '+e+' moving in.',
       sending:'Sending…', sent_ok:'✓ Sent for manager approval', save_err:'Send error', net_err:m=>'Network error: '+m,
       del_title:'Remove',
+      rn_title:'✏️ Rename', rn_sub:'Select in step 1 whose name to change and type the new name. Resident number, apartment and face recognition stay the same.',
+      rn_new_title:'New name', rn_pick:'Select in step 1 whose name you want to change.', rn_ph:'New name', rn_need:'Type a new name (different from the current one)',
+      rn_s1:'Whose name are you changing?', rn_sel:n=>n+' selected for rename · Apt ',
+      confirm_rn:list=>'Send the rename for approval?\n\n'+list,
       mv_title:'🔁 Move to another apartment in the building', mv_sub:'Select the residents who are moving in step 1 and type the new apartment. Resident numbers and face recognition are kept — only the apartment changes.',
       mv_to_title:'Which apartment are they moving to?', mv_need_to:'Type the apartment they are moving to', mv_same:'The new apartment is the same as the current one',
       mv_empty:a=>'✅ Apartment '+a+' is empty — the residents will move in.', mv_new:a=>'ℹ️ Apartment '+a+' does not exist on the panel yet — it will be opened with the movers.',
@@ -279,14 +298,14 @@
     const id = cb.getAttribute('data-id');
     if (cb.checked){ selectedIds.push(id); selApt = apt; }
     else { selectedIds = selectedIds.filter(x=>String(x)!==String(id)); if (!selectedIds.length) selApt = null; }
-    renderLeave(); updateSel(); syncApt(); try { updateMoveInfo(); } catch(e){}
+    renderLeave(); updateSel(); syncApt(); try { updateMoveInfo(); } catch(e){} try { if (isRename()) renderRename(); } catch(e){}
   }
   function selectedContacts(){ return contacts.filter(c=>isSel(c.id)); }
   function updateSel(){
     const el = document.getElementById('selInfo'); if (!el) return;
     const d = tr(), n = selectedIds.length;
-    el.innerHTML = n ? ((isMove() ? d.mv_sel(n) : d.sel_some(n)) + '<b>' + esc(selApt) + '</b>') : d.sel_none;
-    const t1 = document.getElementById('s1Title'); if (t1) t1.textContent = isMove() ? d.mv_s1 : d.s1_title;
+    el.innerHTML = n ? ((isRename() ? d.rn_sel(n) : isMove() ? d.mv_sel(n) : d.sel_some(n)) + '<b>' + esc(selApt) + '</b>') : d.sel_none;
+    const t1 = document.getElementById('s1Title'); if (t1) t1.textContent = isRename() ? d.rn_s1 : isMove() ? d.mv_s1 : d.s1_title;
   }
 
   // ── Step 2: entering rows ──
@@ -314,8 +333,27 @@
   function isLeaveOnly(){ const c=document.getElementById('leaveOnly'); return !!(c && c.checked); }
   // "Nobody is moving in": hide step 2; the two checkboxes exclude each other.
   function isMove(){ const c=document.getElementById('moveOnly'); return !!(c && c.checked); }
+  function isRename(){ const c=document.getElementById('renameOnly'); return !!(c && c.checked); }
+  // ✏️ Rename: one "new name" input per selected resident; other modes off, step 2 (incoming) hidden.
+  function toggleRename(){
+    const on = isRename();
+    ['addOnly','leaveOnly','moveOnly'].forEach(id=>{ const c=document.getElementById(id); if (on && c && c.checked){ c.checked=false; ({addOnly:toggleAddOnly,leaveOnly:toggleLeaveOnly,moveOnly:toggleMove})[id](); } });
+    document.getElementById('renameCard').style.display = on ? '' : 'none';
+    document.getElementById('enterCard').style.display = (on || isLeaveOnly() || isMove()) ? 'none' : '';
+    updateSel(); renderRename();
+  }
+  function renderRename(){
+    const box=document.getElementById('renameRows'); if (!box) return;
+    const d=tr(), keep={};
+    box.querySelectorAll('input[data-id]').forEach(i=>keep[i.getAttribute('data-id')]=i.value);
+    const sel=selectedContacts();
+    box.innerHTML = sel.length ? sel.map(c=>`<div class="rnrow"><span class="rnold">${esc(c.name||d.noname)} · ${esc(c.sip_number)}</span><span>←</span>
+      <input data-id="${esc(c.id)}" placeholder="${esc(d.rn_ph)}" value="${esc(keep[c.id]!=null?keep[c.id]:'')}" maxlength="60"></div>`).join('')
+      : '<div class="sub">'+esc(d.rn_pick)+'</div>';
+  }
   function toggleMove(){
     const on = isMove();
+    if (on && isRename()){ document.getElementById('renameOnly').checked = false; toggleRename(); }
     if (on && isAddOnly()){ document.getElementById('addOnly').checked = false; toggleAddOnly(); }
     if (on && isLeaveOnly()){ document.getElementById('leaveOnly').checked = false; toggleLeaveOnly(); }
     document.getElementById('moveCard').style.display = on ? '' : 'none';
@@ -342,12 +380,14 @@
   }
   function toggleLeaveOnly(){
     const on = isLeaveOnly();
+    if (on && isRename()){ document.getElementById('renameOnly').checked = false; toggleRename(); }
     if (on && isMove()){ document.getElementById('moveOnly').checked = false; toggleMove(); }
     if (on && isAddOnly()){ document.getElementById('addOnly').checked = false; toggleAddOnly(); }
     document.getElementById('enterCard').style.display = on ? 'none' : '';
   }
   function toggleAddOnly(){
     const on = isAddOnly();
+    if (on && isRename()){ document.getElementById('renameOnly').checked = false; toggleRename(); }
     if (on && isMove()){ document.getElementById('moveOnly').checked = false; toggleMove(); }
     if (on && isLeaveOnly()){ document.getElementById('leaveOnly').checked = false; toggleLeaveOnly(); }
     if (on){ selectedIds = []; selApt = null; renderLeave(); updateSel(); }
@@ -382,6 +422,22 @@
     if (!addOnly && !leaving.length){ msg(d.need_leave, false); return; }
     const apt = addOnly ? String((document.querySelector('#enterRows .f-apt')||{}).value||'').trim() : selApt;
     if (addOnly && !apt){ msg(d.need_apt, false); const f=document.querySelector('#enterRows .f-apt'); if (f) f.focus(); return; }
+    if (isRename()) {
+      const renames = leaving.map(c=>{ const i=document.querySelector('#renameRows input[data-id="'+String(c.id).replace(/"/g,'')+'"]');
+        return { contactId:c.id, sip:c.sip_number, oldName:c.name||'', newName:String(i?i.value:'').trim() }; });
+      if (renames.some(r=>!r.newName || r.newName===r.oldName)){ msg(d.rn_need, false); return; }
+      if (!confirm(d.confirm_rn(renames.map(r=>r.oldName+'  ←  '+r.newName).join('\n')))) return;
+      const btns = document.querySelectorAll('.b'); btns.forEach(b=>b.disabled=true);
+      msg(d.sending, true);
+      try{
+        const r = await fetch('/api/installer/resident-swap/save', { method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ phoneNumber: PHONE, mac: MAC, panelLabel: LABEL, apartment: selApt, rename: true, renames, leaving: [], entering: [] }) }).then(x=>x.json());
+        if (!r.success){ msg(r.error || d.save_err, false); }
+        else { msg(d.sent_ok, true); selectedIds = []; selApt = null; document.getElementById('renameOnly').checked=false; toggleRename(); renderLeave(); updateSel(); }
+      }catch(e){ msg(d.net_err(e.message), false); }
+      finally{ btns.forEach(b=>b.disabled=false); }
+      return;
+    }
     if (isMove()) {
       const to = String(document.getElementById('moveTo').value||'').trim();
       if (!to){ msg(d.mv_need_to, false); document.getElementById('moveTo').focus(); return; }

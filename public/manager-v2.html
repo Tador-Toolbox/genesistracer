@@ -4931,6 +4931,11 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       else if (!out.length) type = ['➕ הוספת דייר לדירה קיימת', '#16a34a', '#f0fdf4'];
       else type = ['🔄 החלפת דיירים', '#2563eb', '#eff6ff'];
       const label = (t, n, col) => `<span style="display:inline-block;min-width:92px;font-size:12px;font-weight:800;color:${col};">${t} (${n})</span>`;
+      if (s.rename) {   // ✏️ rename
+        const rn = (s.renames || []).map(r => `<div style="margin:2px 0;font-size:12.5px;"><span style="color:#6b7280;text-decoration:line-through;">${v2SecEsc(r.oldName || '—')}</span> <b style="color:#7c3aed;">← ${v2SecEsc(r.newName)}</b> <span style="color:var(--text-dim);font-size:11px;">מס׳ ${v2SecEsc(r.sip || '')}</span></div>`).join('');
+        return `<div style="margin-bottom:6px;"><span style="display:inline-block;padding:2px 10px;border-radius:12px;background:#f5f3ff;color:#7c3aed;font-size:12px;font-weight:800;">✏️ שינוי שם</span></div>${rn}`
+          + `<div style="font-size:11px;color:var(--text-dim);margin-top:5px;">מספר הדייר, הדירה וזיהוי הפנים לא משתנים · 📅 ${dt || '—'}</div>`;
+      }
       if (s.move) {   // 🔁 move within the building
         const mv = (s.moving || []).map(m => chip(v2SecEsc(m.name || '—'), m.sip ? 'מס׳ ' + v2SecEsc(m.sip) : '', '#2563eb', '#eff6ff', false));
         return `<div style="margin-bottom:6px;"><span style="display:inline-block;padding:2px 10px;border-radius:12px;background:#eff6ff;color:#2563eb;font-size:12px;font-weight:800;">🔁 מעבר דירה בבניין: ${v2SecEsc(s.apartment)} ← ${v2SecEsc(s.toApartment)}</span></div>`
@@ -5078,6 +5083,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
           const fc = (r.faces || []);
           const fcTxt = fc.length ? ('\n🧑 זיהוי פנים בפנל: ' + fc.map(p => p.name + ' — ' + ({ deleted: 'הפנים נמחקו מזיכרון הפנל', not_found: 'לא נמצאו פנים בשם הזה', ambiguous: 'יותר מאחד בשם הזה, לא נמחק', panel_offline: 'הפנל לא מחובר' }[p.result] || ('שגיאה ' + (p.error || '')))).join(' · ')) : '';
           if (r.error) alert('⚠ אושר אך ההחלה בפנל נכשלה: ' + r.error + '\nאפשר לנסות שוב.');
+          else if (r.renamed) alert('✏️ השם עודכן בפנל: ' + r.renamed.map(x => x.oldName + ' ← ' + x.newName).join(', ') + (r.failed ? '\n⚠ נכשלו: ' + r.failed : ''));
           else if (r.moved) alert('🔁 עברו דירה (מספרי דייר וזיהוי פנים נשמרו): ' + r.moved.map(x => x.name + ' (' + x.sip + ') ' + x.from + '→' + x.to).join(', ')
             + (r.failed ? '\n⚠ נכשלו: ' + r.failed : '')
             + (r.departed && r.departed.length ? '\n🗑 נמחקו מהדירה החדשה: ' + r.departed.map(x => x.name + ' (' + x.sip + ')').join(', ') : '')

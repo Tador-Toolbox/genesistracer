@@ -1111,6 +1111,22 @@ async function applySwapToPanel(cleanMac, swap) {
     return m ? m.id : null;
   });
 
+  // ✏️ Rename: PATCH only the name of each contact (same SIP, apartment, group).
+  if (swap.rename) {
+    rep.renamed = [];
+    for (const r of (swap.renames || [])) {
+      const c = contacts.find(x => (r.contactId != null && String(x.id) === String(r.contactId))) || contacts.find(x => String(x.sip_number) === String(r.sip));
+      if (!c) { rep.failed++; continue; }
+      const contact = { name: r.newName, sip_account_id: c.sip_account_id || 2, call_number: String(c.call_number || ''), sip_number: String(c.sip_number || ''),
+        contact_group_id: c.contact_group_id || 1, top: String(c.top == null ? 'false' : c.top), email: c.email || '' };
+      const out = await panelPatchContactCurl(host, port, c.id, contact);
+      if (out.ok) { rep.edited++; rep.renamed.push({ sip: String(c.sip_number || ''), oldName: c.name || r.oldName, newName: r.newName }); }
+      else rep.failed++;
+    }
+    if (!rep.renamed.length) rep.error = 'שינוי השם בפנל נכשל';
+    return rep;
+  }
+
   // 🔁 Move within the building: delete the target apartment's residents (if asked), then PATCH only the
   // apartment (call_number) of the moving contacts — SIP numbers stay, so apps keep working; faces untouched.
   if (swap.move) {
@@ -1374,6 +1390,22 @@ app.post('/api/installer/resident-swap/save', async (req, res) => {
       sip: String((e && e.sip) != null ? e.sip : '').trim().slice(0, 10)   // preview SIP computed at submit
     })).filter(e => e.firstName || e.lastName);
     const leaveOnly = !!req.body.leaveOnly;   // "אין דייר שנכנס" — residents leave, nobody moves in
+    // ✏️ "שינוי שם": only the contact's display name changes on the panel (SIP, apartment, face unchanged).
+    if (req.body.rename) {
+      const renames = (Array.isArray(req.body.renames) ? req.body.renames : []).map(r => ({
+        contactId: (r && r.contactId != null) ? r.contactId : null,
+        sip: String((r && r.sip) != null ? r.sip : '').trim(),
+        oldName: String((r && r.oldName) || '').trim().slice(0, 80),
+        newName: String((r && r.newName) || '').trim().replace(/\s+/g, ' ').slice(0, 60),
+      })).filter(r => r.newName && r.newName !== r.oldName);
+      if (!renames.length) return res.status(400).json({ success: false, error: 'הזינו שם חדש' });
+      const p = await db.listPendingSwapsFor(cleanMac, apartment);
+      if (p.length) return res.status(409).json({ success: false, duplicate: true, error: 'יש כבר בקשה ממתינה לדירה ' + apartment + ' — המתן לאישור המנהל' });
+      const rec = await db.saveResidentSwap({ mac: cleanMac, phoneNumber, panelLabel: req.body.panelLabel, apartment,
+        leaving: [], entering: [], rename: true, renames, by: phoneNumber });
+      try { await logActivity({ phoneNumber, action: 'resident_rename_submit', mac: cleanMac, details: { apartment, renames: renames.length }, success: true }); } catch (e) {}
+      return res.json({ success: true, id: String(rec._id) });
+    }
     // 🔁 "מעבר דירה בבניין": residents change apartment, keeping their SIP + face.
     if (req.body.move) {
       const toApartment = String(req.body.toApartment || '').trim().slice(0, 20);
@@ -1464,7 +1496,7 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
       // Dated history on the panel's resident doc: leaving, entering, intercom + date.
       try {
         await db.addResidentHistory(swap.mac, {
-          event: swap.move ? 'move' : (swap.leaveOnly ? 'leave' : ((report && !report.error && !report.failed) ? 'swap' : 'swap_partial')),
+          event: swap.rename ? 'rename' : swap.move ? 'move' : (swap.leaveOnly ? 'leave' : ((report && !report.error && !report.failed) ? 'swap' : 'swap_partial')),
           toApartment: swap.move ? swap.toApartment : undefined, moved: swap.move ? (report && report.moved || []).map(m => m.name + ' (' + m.sip + ')') : undefined,
           by: username, apartment: swap.apartment, panelLabel: swap.panelLabel || '',
           leaving: (swap.leaving || []).map(l => (l.name || '') + (l.sip ? ' (' + l.sip + ')' : '')),
@@ -1490,9 +1522,11 @@ app.post('/api/manager/resident-swaps/status', async (req, res) => {
           if (b) macs = [...new Set([swap.mac, b.mac, ...((b.panels || []).map(p => p && p.mac))].filter(Boolean).map(m => String(m).replace(/[:\-\s]/g, '').toUpperCase()))];
         } catch (e) {}
         const skip = new Set((photos || []).filter(p => p.result === 'ambiguous').map(p => String(p.name || '').replace(/\s+/g, ' ').trim().toLowerCase()));
+        const oldNamesBySip = {};
+        try { (await db.listApprovedSwapsForMac(swap.mac)).filter(x => x.rename).forEach(x => (x.renames || []).forEach(r => { (oldNamesBySip[String(r.sip)] = oldNamesBySip[String(r.sip)] || []).push(r.oldName); })); } catch (e) {}
         const leavingForFaces = (swap.leaving || []).map(l => {
           const p = (photos || []).find(x => x.name === l.name && x.recordName && !x.family);
-          return { ...l, altName: p ? p.recordName : '' };
+          return { ...l, altName: p ? p.recordName : '', oldNames: (oldNamesBySip[String(l.sip || '')] || []) };
         }).concat((photos || []).filter(x => x.family).map(x => ({ name: x.recordName })));
         faces = await deleteDepartedFacesFromPanels(macs, leavingForFaces, skip, buildingCode);
       } catch (e) { faces = [{ name: '', result: 'error', error: e.message }]; }
@@ -1624,6 +1658,7 @@ async function deleteDepartedFacesFromPanels(macs, leaving, skipNames, buildingC
       else {
         let hits = faces.filter(f => norm(f.label) === name);
         if (!hits.length && l.altName) hits = faces.filter(f => norm(f.label) === norm(l.altName));
+        for (const on of (l.oldNames || [])) { if (hits.length) break; hits = faces.filter(f => norm(f.label) === norm(on)); }
         if (!hits.length) e = { mac, name: l.name, result: 'not_found' };
         else if (hits.length > 1) e = { mac, name: l.name, result: 'ambiguous', count: hits.length };
         else {
@@ -6090,6 +6125,10 @@ async function residentListRowsForMac(mac) {
   for (const sw of swaps) {
     const outSips = new Set((sw.leaving || []).map(l => String(l.sip || '')).filter(Boolean));
     if (outSips.size) rows = rows.filter(r => !outSips.has(r.sip));
+    if (sw.rename) {   // renamed residents keep their row; the name shown changes
+      (sw.renames || []).forEach(rn => rows.forEach(r => { if (r.sip && r.sip === String(rn.sip)) { r.firstName = rn.newName; r.lastName = ''; } }));
+      continue;
+    }
     if (sw.move) {   // moved residents keep their row (and phone), only the apartment changes
       const mv = new Set((sw.moving || []).map(m => String(m.sip || '')).filter(Boolean));
       rows.forEach(r => { if (mv.has(r.sip)) r.apartment = sw.toApartment; });
