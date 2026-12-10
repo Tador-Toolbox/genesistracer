@@ -50,6 +50,9 @@
           .ftbl .fnum{font-weight:800;color:#e8001c;}
           .fsrc{font-size:11px;color:#666;text-align:start;margin:6px 2px 2px;}
           @media print{.noprint{display:none} .page{padding:12px 14px;}}
+          tr.unpicked{opacity:.35} td.pk{width:34px;text-align:center} td.pk input{width:18px;height:18px;cursor:pointer;accent-color:#e8001c}
+          .pkinfo{font-weight:700;color:#e8001c;font-size:13px;margin:0 6px}
+          @media print{tr.unpicked{display:none} .pk{display:none}}
 </style>
 </head>
 <body>
@@ -57,6 +60,7 @@
     <div class="seg"><button id="lhe" onclick="setLang('he')">עברית</button><button id="len" onclick="setLang('en')">English</button></div>
             <div class="seg" id="sortSeg"><button id="srtNum" onclick="setSort('num')">מס׳ דייר</button><button id="srtApt" onclick="setSort('apt')">לפי דירה</button></div>
             <div class="seg" id="sysSeg"><button id="sysOn" onclick="setSys(1)">כולל שורות מערכת</button><button id="sysOff" onclick="setSys(0)">דיירים בלבד</button></div>
+            <div class="seg" id="pickSeg"><button id="pkOn" onclick="setPick(!PICK)">☑️ בחירת דיירים</button><button id="pkAll" onclick="pickAll(1)">סמן הכל</button><button id="pkNone" onclick="pickAll(0)">נקה</button></div><span class="pkinfo" id="pkInfo"></span>
     <button class="prt" onclick="window.print()">🖨️</button>
   </div>
   <div id="root"><div class="page"><p style="text-align:center;color:#666;padding:40px;">מכין את המערכת…</p></div></div>
@@ -81,6 +85,13 @@
             var SYS = 1; try { if (localStorage.getItem("qrFormSys") === "0") SYS = 0; } catch (e) {}
             function isSysRow(r){ return !/^\d+$/.test(String(r && r.num == null ? "" : r.num).trim()); }
             function setSys(v){ SYS=v; try { localStorage.setItem("qrFormSys", String(v)); } catch (e) {} render(CURL); }
+            // ☑️ Pick residents: tick rows on screen; when anything is ticked, only the ticked residents are printed in the form.
+            var PICK = false, PICKED = {};
+            function pkey(r){ return String(r.num) + "|" + String(r.name); }
+            function pickedCount(){ return Object.keys(PICKED).length; }
+            function setPick(v){ PICK = !!v; render(CURL); }
+            function pickAll(on){ PICKED = {}; if (on) (DATA && DATA.form || []).forEach(function(r){ if (SYS || !isSysRow(r)) PICKED[pkey(r)] = 1; }); if (on) PICK = true; render(CURL); }
+            document.addEventListener("change", function(e){ var k = e.target && e.target.getAttribute && e.target.getAttribute("data-k"); if (k == null) return; if (e.target.checked) PICKED[k] = 1; else delete PICKED[k]; render(CURL); });
             var CURL = "he";
             function render(lang){
               CURL = lang;
@@ -92,6 +103,12 @@
               if (y1 && y0) { y1.className=(SYS?"on":""); y0.className=(SYS?"":"on");
                 y1.textContent = lang==="he" ? "כולל שורות מערכת" : "With system rows"; y0.textContent = lang==="he" ? "דיירים בלבד" : "Residents only";
                 var ys=document.getElementById("sysSeg"); if (ys) ys.style.display = (DATA && DATA.form && DATA.form.some(isSysRow)) ? "" : "none"; }
+              var pk1=document.getElementById("pkOn"), pk2=document.getElementById("pkAll"), pk3=document.getElementById("pkNone"), pki=document.getElementById("pkInfo");
+              if (pk1) { pk1.className=(PICK?"on":""); pk1.textContent = lang==="he" ? "☑️ בחירת דיירים" : "☑️ Pick residents";
+                pk2.textContent = lang==="he" ? "סמן הכל" : "Select all"; pk3.textContent = lang==="he" ? "נקה" : "Clear";
+                pk2.style.display = pk3.style.display = PICK ? "" : "none";
+                var ps=document.getElementById("pickSeg"); if (ps) ps.style.display = (DATA && DATA.form && DATA.form.length) ? "" : "none";
+                var nP = pickedCount(); pki.textContent = nP ? (lang==="he" ? ("יודפסו רק " + nP + " הדיירים שסומנו") : ("Only the " + nP + " selected residents will be printed")) : ""; }
               var t=T[lang], d=DATA; CUR=lang;
               document.getElementById("doc").dir=t.dir;
               document.getElementById("lhe").className=(lang==="he"?"on":"");
@@ -115,11 +132,14 @@
               }
               var p3="";
               if(d.form && d.form.length){
-                var frows=sortedForm(SYS ? d.form : d.form.filter(function(r){return !isSysRow(r);})).map(function(r){return "<tr><td class='fn'>"+esc(r.name)+"</td><td>"+esc(r.apt)+"</td><td class='fnum'>"+esc(r.num)+"</td></tr>";}).join("");
+                var anyPick = pickedCount() > 0;
+                var frows=sortedForm(SYS ? d.form : d.form.filter(function(r){return !isSysRow(r);})).map(function(r){ var k=pkey(r), on=!!PICKED[k];
+                  return "<tr class='"+(anyPick && !on ? "unpicked" : "")+"'>"+(PICK ? "<td class='pk'><input type='checkbox' data-k='"+esc(k)+"'"+(on?" checked":"")+"></td>" : "")
+                    +"<td class='fn'>"+esc(r.name)+"</td><td>"+esc(r.apt)+"</td><td class='fnum'>"+esc(r.num)+"</td></tr>";}).join("");
                 var srcTxt = d.formSource==='panel' ? t.fSrcPanel : (d.formSource==='saved' ? t.fSrcSaved : '');
                 p3="<div class='page p3'><div class='ghd'><img src='"+d.logo+"' alt='Tador'><h1>"+esc(t.formTitle)+"</h1><p>"+esc(t.formSub)+"</p></div>"
                   +"<div class='fsrc' style='color:#e8001c;font-weight:600;'>"+esc(t.fNote)+"</div>"+(srcTxt ? "<div class='fsrc'>"+esc(srcTxt)+"</div>" : "")
-                  +"<table class='ftbl'><thead><tr><th>"+esc(t.fName)+"</th><th>"+esc(t.fApt)+"</th><th>"+esc(t.fNum)+"</th></tr></thead><tbody>"+frows+"</tbody></table>"
+                  +"<table class='ftbl'><thead><tr>"+(PICK ? "<th class='pk'>✓</th>" : "")+"<th>"+esc(t.fName)+"</th><th>"+esc(t.fApt)+"</th><th>"+esc(t.fNum)+"</th></tr></thead><tbody>"+frows+"</tbody></table>"
                   +"<div class='foot'>"+esc(t.foot)+"</div></div>";
               }
               // VoIPBell scan QR (or a "no account" card) — the LAST page.
