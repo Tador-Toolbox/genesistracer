@@ -1028,6 +1028,7 @@
           <h2 style="margin:0;">🧍 רשימות דיירים</h2>
           <div style="display:flex;gap:8px;">
             <button onclick="v2ResidentLinkByMac()" style="padding:6px 12px;background:#0ea5e9;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">🔗 קישור לוועד (MAC)</button>
+            <button onclick="v2FormPicker()" style="padding:6px 12px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">🖨️ טופס דיירים לפנל</button>
             <button onclick="v2SignupLinkByMac()" style="padding:6px 12px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">📝 קישור הרשמה לדיירים (MAC)</button>
             <button onclick="v2LoadResidents()" style="padding:6px 12px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">רענן</button>
           </div>
@@ -5153,6 +5154,63 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         else alert('❌ ' + (d.error || 'שגיאה'));
       } catch (e) { alert('❌ שגיאת תקשורת'); }
     }
+    // 🖨️ Resident-form picker: search a panel (MAC / address / installer / VoIPBell account) or pick from the list,
+    // then open the print page with ☑️ pick-residents mode already on.
+    function v2FormPickerPanels() {
+      const accts = window._allAccounts || [], all = window._installerMacs || {}, byMac = {};
+      const info = ph => accts.find(a => a.phoneNumber === ph) || {};
+      for (const ph in all) {
+        const a = info(ph), isCom = a.accountType === 'committee';
+        (all[ph] || []).forEach(m => {
+          const mac = normMac(m.mac || ''); if (!mac) return;
+          const cur = byMac[mac];
+          if (cur && !(cur.committee && !isCom)) return;   // prefer the installer's record over a committee's
+          byMac[mac] = { mac, phone: ph, who: a.installerName || ph, committee: isCom,
+            addr: [m.address, m.city].filter(Boolean).join(', '), acct: m.voipbellAccount || '', notes: m.notes || m.description || '' };
+        });
+      }
+      const res = window.__residents || {};
+      for (const k in res) { const s = res[k], mac = normMac(s.mac || ''); if (!mac) continue;
+        if (!byMac[mac]) byMac[mac] = { mac, phone: s.phoneNumber || '', who: s.phoneNumber || '', addr: '', acct: '', notes: '' };
+        byMac[mac].cnt = (s.residents || []).length; }
+      return Object.values(byMac).sort((x, y) => (x.addr || x.mac).localeCompare(y.addr || y.mac, 'he'));
+    }
+    function v2FormPicker() {
+      let ov = document.getElementById('v2FormPick');
+      if (!ov) {
+        ov = document.createElement('div'); ov.id = 'v2FormPick';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+        ov.onclick = e => { if (e.target === ov) ov.remove(); };
+        ov.innerHTML = `<div style="background:var(--card,#fff);color:inherit;border-radius:12px;width:min(640px,100%);max-height:85vh;display:flex;flex-direction:column;padding:16px;gap:10px;direction:rtl;">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:17px;">🖨️ טופס דיירים — בחר פנל</b>
+            <button onclick="document.getElementById('v2FormPick').remove()" style="border:none;background:none;font-size:20px;cursor:pointer;">✕</button></div>
+          <input id="v2FpQ" placeholder="חפש לפי MAC / כתובת / מתקין / חשבון VoIPBell" autocomplete="off"
+            style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:14px;">
+          <div style="font-size:12px;color:var(--text-dim);">בחר פנל → ייפתח טופס הדיירים במצב ☑️ בחירת דיירים: סמן את הדיירים והדפס.</div>
+          <div id="v2FpList" style="overflow:auto;flex:1;border-top:1px solid #e2e8f0;"></div></div>`;
+        document.body.appendChild(ov);
+        document.getElementById('v2FpQ').oninput = v2FormPickerRender;
+      }
+      v2FormPickerRender();
+      setTimeout(() => { const q = document.getElementById('v2FpQ'); if (q) q.focus(); }, 30);
+    }
+    function v2FormPickerRender() {
+      const box = document.getElementById('v2FpList'); if (!box) return;
+      const raw = (document.getElementById('v2FpQ').value || '').trim();
+      const q = raw.toLowerCase(), qm = normMac(raw);
+      const rows = v2FormPickerPanels().filter(p => !q || [p.mac, p.addr, p.who, p.phone, p.acct, p.notes].join(' ').toLowerCase().includes(q) || (qm.length >= 4 && p.mac.includes(qm)));
+      const typed = /^[0-9A-F]{12}$/.test(qm) && !rows.some(p => p.mac === qm);
+      const item = (p) => `<div onclick="v2FormPickerOpen('${v2SecEsc(p.phone || '')}','${p.mac}')" style="padding:9px 6px;border-bottom:1px solid #eef2f6;cursor:pointer;display:flex;justify-content:space-between;gap:8px;" onmouseover="this.style.background='rgba(14,165,233,.08)'" onmouseout="this.style.background=''">
+          <div><b style="font-family:monospace;">${p.mac}</b>${p.addr ? ` · ${v2SecEsc(p.addr)}` : ''}
+            <div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(p.who || '')}${p.acct ? ' · 📞 ' + v2SecEsc(p.acct) : ''}</div></div>
+          <div style="font-size:12px;color:var(--text-dim);white-space:nowrap;">${p.cnt != null ? p.cnt + ' דיירים' : ''}</div></div>`;
+      box.innerHTML = (typed ? item({ mac: qm, phone: '', who: 'פתח לפי ה-MAC שהוקלד' }) : '')
+        + (rows.slice(0, 200).map(item).join('') || (typed ? '' : '<div style="padding:16px;text-align:center;color:var(--text-dim);">לא נמצא פנל</div>'));
+    }
+    function v2FormPickerOpen(phone, mac) {
+      const ov = document.getElementById('v2FormPick'); if (ov) ov.remove();
+      v2PrintAllQr(phone, mac, true);
+    }
     function v2SignupLinkByMac() {
       const m = window.prompt('הזן כתובת MAC של הפנל ליצירת קישור הרשמה לדיירים:');
       const mac = normMac(m || '');
@@ -5261,7 +5319,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     }
 
     // ===== Print all QRs for a panel: VoIPBell (always, if account) + residents/committee (if a building exists) =====
-    async function v2PrintAllQr(phone, mac) {
+    async function v2PrintAllQr(phone, mac, pick) {
       const macs = (window._installerMacs && window._installerMacs[phone]) || [];
       const macObj = macs.find(m => normMac(m.mac) === normMac(mac)) || { mac };
       const vbAccount = (macObj.voipbellAccount || '').trim();
@@ -5496,7 +5554,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             function isSysRow(r){ return !/^\\d+$/.test(String(r && r.num == null ? "" : r.num).trim()); }
             function setSys(v){ SYS=v; try { localStorage.setItem("qrFormSys", String(v)); } catch (e) {} render(CURL); }
             // ☑️ Pick residents: tick rows on screen; when anything is ticked, only the ticked residents are printed in the form.
-            var PICK = false, PICKED = {};
+            var PICK = ${pick ? 'true' : 'false'}, PICKED = {};
             function pkey(r){ return String(r.num) + "|" + String(r.name); }
             function pickedCount(){ return Object.keys(PICKED).length; }
             function setPick(v){ PICK = !!v; render(CURL); }
