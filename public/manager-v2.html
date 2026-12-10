@@ -5321,7 +5321,15 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     // ===== Print all QRs for a panel: VoIPBell (always, if account) + residents/committee (if a building exists) =====
     async function v2PrintAllQr(phone, mac, pick) {
       const macs = (window._installerMacs && window._installerMacs[phone]) || [];
-      const macObj = macs.find(m => normMac(m.mac) === normMac(mac)) || { mac };
+      let macObj = macs.find(m => normMac(m.mac) === normMac(mac));
+      // Opened from רשימות דיירים / the panel picker the phone may be missing or belong to another account
+      // (e.g. a committee-owned panel) — then look the MAC up across all accounts, preferring a record with VoIPBell.
+      if (!macObj || !macObj.voipbellAccount) {
+        const all = window._installerMacs || {}; let any = null;
+        for (const ph in all) { const m = (all[ph] || []).find(x => normMac(x.mac) === normMac(mac)); if (!m) continue;
+          if (!any) any = m; if (m.voipbellAccount) { macObj = m; if (!window._installerLang || !window._installerLang[phone]) phone = ph; break; } }
+        if (!macObj) macObj = any || { mac };
+      }
       const vbAccount = (macObj.voipbellAccount || '').trim();
       const lang = (window._installerLang && window._installerLang[phone] === 'en') ? 'en' : 'he';  // open print in the account's language
 
