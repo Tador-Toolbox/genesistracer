@@ -5570,7 +5570,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             function pickAll(on){ PICKED = {}; if (on) (DATA && DATA.form || []).forEach(function(r){ if (SYS || !isSysRow(r)) PICKED[pkey(r)] = 1; }); if (on) PICK = true; render(CURL); }
             document.addEventListener("change", function(e){ var k = e.target && e.target.getAttribute && e.target.getAttribute("data-k"); if (k == null) return; if (e.target.checked) PICKED[k] = 1; else delete PICKED[k]; render(CURL); });
             var CURL = "he";
-            // 💬 WhatsApp Web: the resident form as text (ticked residents only when any are ticked) + VoIPBell QR link.
+            // 💬 WhatsApp Web: the resident form as text (ticked residents only when any are ticked).
             function waRows(){ var d=DATA; if(!d||!d.form) return []; var rows=sortedForm(SYS ? d.form : d.form.filter(function(r){return !isSysRow(r);}));
               if(pickedCount()>0) rows=rows.filter(function(r){return !!PICKED[pkey(r)];}); return rows; }
             // PDF = each printed page rendered by the browser itself (html-to-image, SVG foreignObject → correct Hebrew/RTL), one A4 page each.
@@ -5606,8 +5606,6 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               L.push("");
               waRows().forEach(function(r){ L.push("• "+r.name+" — "+(he?"דירה ":"Apt ")+r.apt+" — "+(he?"מספר דייר: ":"Resident no.: ")+"*"+r.num+"*"); });
               L.push(""); L.push(t.fNote);
-              var vb=(d.items||[]).filter(function(it){return it.kind==="voipbell" && it.data;})[0];
-              if(vb){ L.push(""); L.push((he?"ברקוד לסריקה על מנת להירשם לפנל האינטרקום: ":"QR to scan to register to the intercom panel: ")+qr(vb.data,400)); }
               return L.join(String.fromCharCode(10));
             }
             // 💬 WhatsApp: builds the PDF of what's on screen (ticked residents only), downloads it and opens the chat
