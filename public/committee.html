@@ -391,6 +391,15 @@
     document.getElementById('statPhoto').textContent = panelFaces ? panelFaces.length : '—';
     renderResidents(getFiltered());
   }
+  // 👨‍👩‍👧 family member → "בן משפחה של <parent>" (parent = the registration whose phone is the family record's parentPhone)
+  const normPhone = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('972')) d = '0' + d.slice(3); return d; };
+  function familyLine(r) {
+    if (!r || !r.familyMember) return '';
+    const pp = normPhone(r.parentPhone);
+    const parent = pp && allResidents.find(x => !x.familyMember && normPhone(x.phone) === pp);
+    const who = parent ? ((parent.firstName || '') + ' ' + (parent.lastName || '')).trim() : (r.parentPhone || '');
+    return `<div style="margin-top:6px;display:inline-block;padding:3px 10px;background:#f5f3ff;color:#6d28d9;border-radius:20px;font-size:11px;font-weight:700;">👨‍👩‍👧 בן משפחה של ${escH(who || '—')}${parent && parent.phone ? ' · ' + escH(parent.phone) : ''}</div>`;
+  }
   function panelRecFor(face) {   // the registration (if any) behind a face on the panel
     const n = normName(face.name);
     return allResidents.find(r => r.uploadedToPanel && normName((r.firstName || '') + ' ' + (r.lastName || '')) === n) || null;
@@ -411,6 +420,7 @@
         <div style="position:absolute;top:10px;left:10px;background:#16a34a;color:#fff;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:800;">✅ בפנל</div>
         <div class="resident-info" style="padding-top:38px;">
           <div class="resident-name">${escH(x.f.name || '—')}</div>
+          ${familyLine(x.rec)}
           ${x.rec && x.rec.apartment ? `<div class="resident-apt">🏠 דירה ${escH(x.rec.apartment)}</div>` : ''}
           ${x.rec && x.rec.phone ? `<div class="resident-phone">📱 ${escH(x.rec.phone)}</div>` : ''}
         </div>
@@ -456,6 +466,7 @@
         </div>
         <div class="resident-info">
           <div class="resident-name">${r.firstName} ${r.lastName}</div>
+          ${familyLine(r)}
           <div class="resident-apt">🏠 ${r.apartment ? 'דירה ' + r.apartment : '<span style="color:#f59e0b;">— ללא דירה</span>'}</div>
           <div class="resident-phone">📱 ${r.phone || '<span style="color:#f59e0b;">— ללא טלפון</span>'}</div>
           ${r.notes ? `<div style="margin-top:6px;padding:6px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;font-size:12px;color:#92400e;">📝 ${r.notes}</div>` : ''}
