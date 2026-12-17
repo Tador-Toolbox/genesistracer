@@ -5836,10 +5836,12 @@ app.post('/api/committee/panel-faces', async (req, res) => {
     const rawList = await getAllPanelFaces(host, port, token);
 
     // Fetch each face image as base64 (panel serves them at /api/v1/access/image/{file})
+    // noPhotos: the committee list shows names only — skip the image downloads (private + much faster)
+    const noPhotos = !!req.body.noPhotos;
     const list = [];
     for (const p of rawList) {
       let photoBase64 = null;
-      try {
+      if (!noPhotos) try {
         // Image URL uses the record id (e.g. 31.jpg) with ?id= query — no auth header needed
         const imgUrl = `http://${host}:${port}/api/v1/access/image/${p.id}.jpg?id=${p.id}`;
         const imgRes = await axios.get(imgUrl, {

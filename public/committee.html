@@ -125,11 +125,11 @@
     <div class="stats-row">
       <div class="stat-card">
         <div class="num" id="statTotal">0</div>
-        <div class="label">דיירים רשומים</div>
+        <div class="label">⏳ ממתינים לאישור</div>
       </div>
       <div class="stat-card">
-        <div class="num" id="statPhoto">0</div>
-        <div class="label">עם תמונה</div>
+        <div class="num" id="statPhoto">…</div>
+        <div class="label">✅ בפנל</div>
       </div>
     </div>
 
@@ -142,7 +142,7 @@
     <!-- Panel selector (shown when building has multiple panels) -->
     <div id="panelSelectorWrap" style="display:none;align-items:center;gap:10px;margin-bottom:12px;padding:12px 16px;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;">
       <span style="font-size:13px;font-weight:800;color:#0369a1;">🚪 פנל פעיל:</span>
-      <select id="panelSelector" onchange="selectedPanel=this.value" style="flex:1;padding:8px 12px;border:1.5px solid #bae6fd;border-radius:7px;font-family:inherit;font-size:14px;font-weight:600;background:white;color:#0a0a0a;"></select>
+      <select id="panelSelector" onchange="selectedPanel=this.value;loadPanelList()" style="flex:1;padding:8px 12px;border:1.5px solid #bae6fd;border-radius:7px;font-family:inherit;font-size:14px;font-weight:600;background:white;color:#0a0a0a;"></select>
     </div>
 
     <!-- Upload toolbar -->
@@ -165,7 +165,7 @@
     </div>
 
     <!-- Panel faces (imported from Genesis) -->
-    <div id="panelFacesSection" style="margin-top:40px;padding-top:28px;border-top:2px solid var(--gray-200);">
+    <div id="panelFacesSection" style="display:none !important;margin-top:40px;padding-top:28px;border-top:2px solid var(--gray-200);">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
         <div>
           <h2 style="font-size:20px;font-weight:900;">פנים בפנל Genesis</h2>
@@ -342,7 +342,9 @@
       // Hide the "פנים בפנל Genesis" section from the committee if the building opts out
       // (admins opening with ?admin=1 always keep it visible)
       const sec = document.getElementById('panelFacesSection');
-      if (sec) sec.style.display = (pd.hidePanelFaces && !isAdmin) ? 'none' : '';
+      if (sec) sec.style.display = 'none';
+      panelListOff = !!(pd.hidePanelFaces && !isAdmin);
+      panelCount = (pd.panels || []).length;
     } catch(e) { console.warn('panels load failed:', e); }
 
     try {
@@ -360,17 +362,83 @@
         if (pa !== pb) return pa - pb;
         return (a.apartment || '').localeCompare(b.apartment || '', 'he', { numeric: true });
       });
-      document.getElementById('statTotal').textContent = allResidents.length;
-      document.getElementById('statPhoto').textContent = allResidents.filter(r => r.photoUrl).length;
-      renderResidents(allResidents);
+      document.getElementById('statTotal').textContent = allResidents.filter(r => !r.uploadedToPanel).length;
+      renderResidents(getFiltered());
+      loadPanelList();
     } catch(e) {
       grid.innerHTML = '<div style="color:red;padding:20px;grid-column:1/-1;">שגיאה: ' + e.message + '</div>';
     }
   }
 
+  // ── One list: ⏳ registrations not yet on the panel (from the system) + ✅ who is on the panel (read live, names only — no photos).
+  // A registration that was uploaded is shown once, as its panel entry (matched by name).
+  let panelFaces = null, panelErr = '', panelLoading = false, panelListOff = false, panelCount = 0, panelSeq = 0;
+  const normName = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  async function loadPanelList() {
+    if (panelListOff) { panelFaces = null; renderResidents(getFiltered()); return; }
+    const seq = ++panelSeq; panelLoading = true; panelErr = ''; panelFaces = null;
+    document.getElementById('statPhoto').textContent = '…';
+    renderResidents(getFiltered());
+    try {
+      const res = await fetch('/api/committee/panel-faces', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buildingCode: sessionCode, password: sessionPass, panelMac: selectedPanel, noPhotos: true }) });
+      const data = await res.json();
+      if (seq !== panelSeq) return;
+      if (data.success) panelFaces = data.faces || []; else panelErr = data.error || 'שגיאה';
+    } catch (e) { if (seq !== panelSeq) return; panelErr = 'שגיאת תקשורת'; }
+    panelLoading = false;
+    document.getElementById('statPhoto').textContent = panelFaces ? panelFaces.length : '—';
+    renderResidents(getFiltered());
+  }
+  function panelRecFor(face) {   // the registration (if any) behind a face on the panel
+    const n = normName(face.name);
+    return allResidents.find(r => r.uploadedToPanel && normName((r.firstName || '') + ' ' + (r.lastName || '')) === n) || null;
+  }
+  function panelCardsHtml() {
+    if (panelListOff) return '';
+    const banner = (html, bg, bd) => `<div style="grid-column:1/-1;padding:12px 16px;background:${bg};border:1.5px solid ${bd};border-radius:10px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">${html}</div>`;
+    if (panelLoading) return banner('⏳ טוען דיירים מהפנל…', '#eff6ff', '#bfdbfe');
+    if (panelErr) return banner(`⚠️ הפנל לא מחובר — לא ניתן להציג את הדיירים שבפנל <span style="font-weight:500;color:#888;font-size:12px;">(${escH(panelErr)})</span><button onclick="loadPanelList()" style="padding:7px 14px;background:#111;color:#fff;border:none;border-radius:7px;font-family:inherit;font-weight:700;cursor:pointer;">🔄 נסה שוב</button>`, '#fff7ed', '#fed7aa');
+    if (!panelFaces) return '';
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    const rows = panelFaces.map((f, i) => ({ f, i, rec: panelRecFor(f) }))
+      .filter(x => !q || [x.f.name, x.rec && x.rec.apartment, x.rec && x.rec.phone].join(' ').toLowerCase().includes(q))
+      .sort((a, b) => String((a.rec && a.rec.apartment) || '~').localeCompare(String((b.rec && b.rec.apartment) || '~'), 'he', { numeric: true }) || String(a.f.name).localeCompare(String(b.f.name), 'he'));
+    if (!rows.length) return q ? '' : banner('אין דיירים עם זיהוי פנים בפנל', '#f9fafb', '#e5e7eb');
+    return rows.map(x => `
+      <div class="resident-card" style="position:relative;align-self:start;">
+        <div style="position:absolute;top:10px;left:10px;background:#16a34a;color:#fff;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:800;">✅ בפנל</div>
+        <div class="resident-info" style="padding-top:38px;">
+          <div class="resident-name">${escH(x.f.name || '—')}</div>
+          ${x.rec && x.rec.apartment ? `<div class="resident-apt">🏠 דירה ${escH(x.rec.apartment)}</div>` : ''}
+          ${x.rec && x.rec.phone ? `<div class="resident-phone">📱 ${escH(x.rec.phone)}</div>` : ''}
+        </div>
+        ${selectMode ? '' : `<div class="resident-actions"><button class="act-btn act-full-del" onclick="event.stopPropagation();deletePanelEntry(${x.i})">🗑 מחק</button></div>`}
+      </div>`).join('');
+  }
+  async function deletePanelEntry(i) {
+    const f = panelFaces && panelFaces[i]; if (!f) return;
+    const rec = panelRecFor(f);
+    if (rec) return deleteResidentFull(rec._id, f.name, true);   // panels + system, as before
+    if (!confirm('למחוק את ' + f.name + ' מהפנל?')) return;
+    const status = document.getElementById('uploadStatus');
+    if (status) { status.style.color = '#2563eb'; status.textContent = '⏳ מוחק מהפנל...'; }
+    try {
+      const res = await fetch('/api/committee/delete-panel-id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buildingCode: sessionCode, password: sessionPass, panelId: f.id, panelMac: selectedPanel }) });
+      const data = await res.json();
+      if (status) { status.style.color = data.success ? '#16a34a' : '#ef4444'; status.textContent = data.success ? '✅ ' + f.name + ' נמחק מהפנל' : '❌ ' + (data.error || 'שגיאה'); }
+    } catch (e) { if (status) { status.style.color = '#ef4444'; status.textContent = '❌ שגיאת תקשורת'; } }
+    loadPanelList();
+  }
+
   function renderResidents(residents) {
     const grid = document.getElementById('residentsGrid');
-    if (!residents.length) {
+    // Registrations already on the panel appear as their ✅ panel entry — unless the panel list isn't shown
+    if (!panelListOff) residents = residents.filter(r => !r.uploadedToPanel);
+    const panelHtml = panelCardsHtml();
+    if (!residents.length && !panelHtml) {
       grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="icon">👥</div><div>אין דיירים רשומים עדיין</div></div>';
       return;
     }
@@ -400,12 +468,12 @@
             <button class="act-btn act-edit" onclick="event.stopPropagation();editResidentField('${r._id}', '${r.firstName} ${r.lastName}', '${r.apartment || ''}', '${r.phone || ''}')" title="ערוך דירה/טלפון">✏️ ערוך דירה/טלפון</button>
             <button class="act-btn act-note" onclick="event.stopPropagation();editResidentNote('${r._id}', '${r.firstName} ${r.lastName}', &quot;${(r.notes||'').replace(/"/g,'&#34;').replace(/'/g,'&#39;')}&quot;)" title="הערה">📝 הערה</button>
             <button class="act-btn act-upload" onclick="event.stopPropagation();uploadSingle('${r._id}')" title="${r.status === 'pending' ? 'אשר והעלה פנים לפנל' : 'העלה פנים לפנל'}">${r.status === 'pending' ? '✓ אשר והעלה לפנל' : '⬆ העלה לפנל'}</button>
-            <button class="act-btn act-panel-del" onclick="event.stopPropagation();deletePanelFace('${r._id}', '${r.firstName} ${r.lastName}')" title="מחק פנים מהפנל בלבד">🗑 מהפנל בלבד</button>
-            <button class="act-btn act-full-del" onclick="event.stopPropagation();deleteResidentFull('${r._id}', '${r.firstName} ${r.lastName}', ${r.uploadedToPanel ? 'true' : 'false'})" title="מחק מהפנל + מהמערכת">🗑 מחק דייר</button>
+            
+            <button class="act-btn act-full-del" onclick="event.stopPropagation();deleteResidentFull('${r._id}', '${r.firstName} ${r.lastName}', ${r.uploadedToPanel ? 'true' : 'false'})" title="${r.status === 'pending' ? 'דחה את ההרשמה' : 'מחק מהפנל + מהמערכת'}">${r.status === 'pending' ? '✕ דחה הרשמה' : '🗑 מחק דייר'}</button>
           ` : ''}
         </div>
       </div>
-    `).join('');
+    `).join('') + panelHtml;
   }
 
   function filterResidents() {
@@ -413,8 +481,8 @@
     if (!q) { renderResidents(allResidents); return; }
     const filtered = allResidents.filter(r =>
       (r.firstName + ' ' + r.lastName).toLowerCase().includes(q) ||
-      r.apartment.toLowerCase().includes(q) ||
-      r.phone.includes(q)
+      String(r.apartment || '').toLowerCase().includes(q) ||
+      String(r.phone || '').includes(q)
     );
     renderResidents(filtered);
   }
@@ -439,8 +507,8 @@
     if (!q) return allResidents;
     return allResidents.filter(r =>
       (r.firstName + ' ' + r.lastName).toLowerCase().includes(q) ||
-      r.apartment.toLowerCase().includes(q) ||
-      r.phone.includes(q));
+      String(r.apartment || '').toLowerCase().includes(q) ||
+      String(r.phone || '').includes(q));
   }
 
   function toggleCard(id) {
