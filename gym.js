@@ -957,8 +957,21 @@ module.exports = function registerGym(app, deps) {
       .sort((a, b) => new Date(b.since) - new Date(a.since));
     return { count: people.length, people, hours: INSIDE_HOURS };
   }
+  // Portal texts the manager can edit from manager-v2 (settings key 'gymTexts'); empty → default.
+  const GYM_TEXT_DEFAULTS = {
+    statsNoExitTitle: 'נדרש פנל יציאה',
+    statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדור.',
+  };
+  async function gymTexts() {
+    const d = await database();
+    const doc = await d.collection('settings').findOne({ key: 'gymTexts' });
+    const saved = (doc && doc.value) || {};
+    const out = {};
+    Object.keys(GYM_TEXT_DEFAULTS).forEach(k => { out[k] = (typeof saved[k] === 'string' && saved[k].trim()) ? saved[k] : GYM_TEXT_DEFAULTS[k]; });
+    return out;
+  }
   app.get('/api/gym/occupancy', gymAuth, async (req, res) => {
-    try { res.json({ success: true, ...(await occupancy(req.gym._id)), hasExitDoor: (req.gym.panels || []).some(p => p.direction === 'out') }); }
+    try { res.json({ success: true, ...(await occupancy(req.gym._id)), hasExitDoor: (req.gym.panels || []).some(p => p.direction === 'out'), texts: await gymTexts() }); }
     catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
@@ -1288,6 +1301,23 @@ module.exports = function registerGym(app, deps) {
   });
 
   // ==================== MANAGER: GYM ACCOUNTS ====================
+  app.post('/api/manager/gyms/texts', async (req, res) => {
+    if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+    try { res.json({ success: true, texts: await gymTexts(), defaults: GYM_TEXT_DEFAULTS }); }
+    catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/manager/gyms/texts/save', async (req, res) => {
+    try {
+      if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+      const value = {};
+      const t = req.body.texts || {};
+      Object.keys(GYM_TEXT_DEFAULTS).forEach(k => { if (typeof t[k] === 'string') value[k] = t[k].trim().slice(0, 500); });
+      const d = await database();
+      await d.collection('settings').updateOne({ key: 'gymTexts' }, { $set: { key: 'gymTexts', value, updatedAt: new Date() } }, { upsert: true });
+      res.json({ success: true, texts: await gymTexts() });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+
   app.post('/api/manager/gyms/list', async (req, res) => {
     if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
     const d = await database();

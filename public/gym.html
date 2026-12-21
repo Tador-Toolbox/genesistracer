@@ -841,7 +841,7 @@ function guestFlow() {
 async function viewStats() {
   const j = await api('/api/gym/occupancy');
   after(() => $('#stSync') && $('#stSync').addEventListener('click', () => syncEntries($('#stSync'))));
-  if (!j.hasExitDoor) return header('סטטיסטיקה', '') + '<section class="card"><div class="empty">כדי לראות מי נמצא בחדר הכושר צריך פנל גם ביציאה. בקשו מתדור להגדיר דלת יציאה.</div></section>';
+  if (!j.hasExitDoor) { const tx = j.texts || {}; return header('סטטיסטיקה', '') + `<section class="card"><div class="empty"><div style="font-size:17px;font-weight:700;color:var(--ink,#111);margin-bottom:8px">${esc(tx.statsNoExitTitle || '')}</div><div style="max-width:520px;margin:0 auto;line-height:1.6">${esc(tx.statsNoExitBody || '')}</div></div></section>`; }
   const rows = j.people.map(p => `<tr><td class="name">${p.memberId ? `<a href="#member/${p.memberId}">${esc(p.name)}</a>` : esc(p.name)}</td><td>${fmtTime(p.since)}</td><td>${esc(p.door)}</td></tr>`).join('');
   return header('סטטיסטיקה', `מתעדכן אוטומטית כל 3 דקות. מי שלא סרק ביציאה יורד מהרשימה אחרי ${j.hours} שעות.`, '<button class="btn" id="stSync">עדכון מהפנל</button>')
     + `<div class="grid-tiles"><div class="card tile"><div class="k">נמצאים עכשיו</div><div class="v">${j.count}</div><div class="s">נכנסו ועדיין לא יצאו</div></div></div>
