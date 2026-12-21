@@ -269,7 +269,7 @@ async function viewDashboard() {
     : `<div class="empty">עדיין אין כניסות. לחצו "עדכון מהפנל" כדי למשוך את יומן הכניסות.</div>`;
   const exp = j.expiring.length ? `<div class="tw"><table><thead><tr><th>שם</th><th>טלפון</th><th>פג ב</th><th><span class="hidden">פעולה</span></th></tr></thead><tbody>${j.expiring.map(m => `<tr><td class="name"><a href="#member/${m.id}">${esc(m.firstName)} ${esc(m.lastName)}</a></td><td style="white-space:nowrap">${telLink(m.phone)}</td><td>${fmtDate(m.endDate).slice(0, 5)}</td><td><button class="btn" data-renew="${m.id}">חידוש</button></td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty">אין מנויים שפגים השבוע.</div>`;
-  const doors = (j.panels || []).length ? j.panels.map(p => `<div class="list-row"><div><div class="name">${esc(p.label)}</div><div class="small" data-door="${esc(p.mac)}">לא נבדק</div></div><button class="btn dark" data-open="${esc(p.mac)}" data-label="${esc(p.label)}">פתיחת דלת</button></div>`).join('') : '<div class="small">לא הוגדרו דלתות. פנו לתדור.</div>';
+  const doors = (j.panels || []).length ? j.panels.map(p => `<div class="list-row"><div><div class="name">${esc(p.label)}</div><div class="small" data-door="${esc(p.mac)}">לא נבדק</div></div><button class="btn dark" data-open="${esc(p.mac)}" data-label="${esc(p.label)}">פתיחת דלת</button></div>`).join('') : '<div class="small">לא הוגדרו דלתות. פנו לתדאור.</div>';
   after(() => {
     document.querySelectorAll('[data-renew]').forEach(b => b.addEventListener('click', () => renewFlow(b.dataset.renew)));
     $('#syncBtn') && $('#syncBtn').addEventListener('click', () => syncEntries($('#syncBtn')));
@@ -861,7 +861,7 @@ async function viewSettings() {
   return header('הגדרות', esc(GYM ? GYM.name : ''))
     + `<div class="row"><section class="card" style="flex:1 1 320px"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="stDoorCheck">בדיקת חיבור</button></div>
       ${doors.map(d => `<div class="list-row"><div><div class="name">${esc(d.label)}</div><div class="small"><span dir="ltr">${esc(d.mac)}</span> · ${d.direction === 'out' ? 'דלת יציאה' : 'דלת כניסה'}</div></div><div class="small" data-door="${esc(d.mac)}">לא נבדק</div></div>`).join('') || '<div class="small">לא הוגדרו דלתות.</div>'}
-      <p class="small" style="margin:12px 0 0">הוספת דלת או שינוי סיסמה נעשים דרך תדור.</p></section>
+      <p class="small" style="margin:12px 0 0">הוספת דלת או שינוי סיסמה נעשים דרך תדאור.</p></section>
       <section class="card" style="flex:2 1 420px;min-width:0"><h2 style="margin-bottom:8px">פעולות צוות אחרונות</h2>
       ${j.actions.length ? `<div class="tw"><table><thead><tr><th>מועד</th><th>פעולה</th><th>מי</th></tr></thead><tbody>${j.actions.slice(0, 30).map(a => `<tr><td>${fmtDT(a.at)}</td><td>${a.memberId ? `<a href="#member/${a.memberId}">${esc(ACTION[a.action] || a.action)}</a>` : esc(ACTION[a.action] || a.action)}</td><td>${esc(a.by || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין פעולות.</div>'}</section></div>`;
 }
