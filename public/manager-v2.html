@@ -1255,9 +1255,8 @@
         <div id="gymsList">טוען…</div>
         <div style="border:1px solid var(--border,#e6eaef);border-radius:12px;padding:12px 14px;margin-top:16px;background:var(--bg,#f8fafc);">
           <h3 style="margin:0 0 6px;font-size:15px;">✏️ טקסטים בפורטל חדרי הכושר</h3>
-          <p style="margin:0 0 10px;font-size:12px;color:var(--text-dim,#888);">הודעה במסך סטטיסטיקה כשאין פנל יציאה. שדה ריק = הטקסט המקורי.</p>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;margin-bottom:8px;">כותרת<input id="gymTxtNoExitTitle" style="padding:8px 10px;border:1px solid var(--border,#d0d5dd);border-radius:6px;font-family:inherit;"></label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;margin-bottom:8px;">טקסט<textarea id="gymTxtNoExitBody" rows="3" style="padding:8px 10px;border:1px solid var(--border,#d0d5dd);border-radius:6px;font-family:inherit;"></textarea></label>
+          <p style="margin:0 0 10px;font-size:12px;color:var(--text-dim,#888);">שדה ריק = הטקסט המקורי. בדף ההרשמה אפשר להשתמש ב-{gym} (שם חדר הכושר), {name} (שם הלקוח), {link} (הקישור), {days} (ימי תוקף).</p>
+          <div id="gymTextsFields">טוען…</div>
           <button onclick="v2SaveGymTexts(this)" style="padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">שמירה</button>
         </div>
       </div>
@@ -1838,18 +1837,31 @@
             </td></tr>`).join('')}</tbody></table></div>`;
       } catch (e) { host.textContent = 'שגיאה: ' + e.message; }
     }
+    // Labels for the editable gym texts, grouped. Keys come from the server (GYM_TEXT_DEFAULTS).
+    const GYM_TEXT_GROUPS = [
+      ['מסך סטטיסטיקה כשאין פנל יציאה', { statsNoExitTitle: 'כותרת', statsNoExitBody: 'טקסט' }],
+      ['דף הרשמה עצמית (קישור הרשמה)', { signupTitle: 'כותרת', signupIntro: 'הסבר מתחת לכותרת', signupPhoneLabel: 'תווית טלפון', signupFirstLabel: 'תווית שם פרטי', signupLastLabel: 'תווית שם משפחה', signupButton: 'כפתור שליחה', signupDoneTitle: 'כותרת אחרי הרשמה', signupDoneBody: 'טקסט אחרי הרשמה', signupInvalid: 'קישור לא בתוקף / כבר נוצל', signupWhatsapp: 'הודעת ווטסאפ עם הקישור' }],
+    ];
+    const GYM_TEXT_LONG = ['statsNoExitBody', 'signupIntro', 'signupDoneBody', 'signupInvalid', 'signupWhatsapp'];
     async function v2LoadGymTexts() {
       try {
         const j = await gymPost('/api/manager/gyms/texts', {});
-        const a = document.getElementById('gymTxtNoExitTitle'), b = document.getElementById('gymTxtNoExitBody');
-        if (a) a.value = j.texts.statsNoExitTitle || '';
-        if (b) b.value = j.texts.statsNoExitBody || '';
+        const host = document.getElementById('gymTextsFields'); if (!host) return;
+        const st = 'padding:8px 10px;border:1px solid var(--border,#d0d5dd);border-radius:6px;font-family:inherit;';
+        const known = new Set(GYM_TEXT_GROUPS.flatMap(g => Object.keys(g[1])));
+        const extra = Object.keys(j.defaults || {}).filter(k => !known.has(k));
+        const groups = extra.length ? [...GYM_TEXT_GROUPS, ['אחר', Object.fromEntries(extra.map(k => [k, k]))]] : GYM_TEXT_GROUPS;
+        host.innerHTML = groups.map(([title, fields]) => `<div style="font-weight:600;font-size:13px;margin:10px 0 6px;">${gymEsc(title)}</div>` + Object.entries(fields).filter(([k]) => k in (j.defaults || {})).map(([k, label]) =>
+          `<label style="display:flex;flex-direction:column;gap:4px;font-size:13px;margin-bottom:8px;">${gymEsc(label)}${GYM_TEXT_LONG.includes(k) ? `<textarea data-gymtxt="${k}" rows="3" style="${st}"></textarea>` : `<input data-gymtxt="${k}" style="${st}">`}</label>`).join('')).join('');
+        host.querySelectorAll('[data-gymtxt]').forEach(el => { el.value = j.texts[el.dataset.gymtxt] || ''; });
       } catch (e) { /* not logged in yet */ }
     }
     async function v2SaveGymTexts(btn) {
       btn.disabled = true;
       try {
-        await gymPost('/api/manager/gyms/texts/save', { texts: { statsNoExitTitle: document.getElementById('gymTxtNoExitTitle').value, statsNoExitBody: document.getElementById('gymTxtNoExitBody').value } });
+        const texts = {};
+        document.querySelectorAll('#gymTextsFields [data-gymtxt]').forEach(el => { texts[el.dataset.gymtxt] = el.value; });
+        await gymPost('/api/manager/gyms/texts/save', { texts });
         await v2LoadGymTexts();
         btn.textContent = '✓ נשמר'; setTimeout(() => { btn.textContent = 'שמירה'; }, 1500);
       } catch (e) { alert(e.message); }

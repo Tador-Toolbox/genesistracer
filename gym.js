@@ -124,6 +124,7 @@ module.exports = function registerGym(app, deps) {
       await d.collection('gym_members').createIndex({ gymId: 1, lastName: 1 });
       await d.collection('gym_entries').createIndex({ gymId: 1, time: -1 });
       await d.collection('gym_entries').createIndex({ gymId: 1, key: 1 }, { unique: true });
+      await d.collection('gym_signup_links').createIndex({ token: 1 }, { unique: true });
     } catch (e) { console.log('🏋️ [gym] index init:', e.message); }
   })();
 
@@ -870,6 +871,135 @@ module.exports = function registerGym(app, deps) {
     } catch (e) { dbg(null, 'self_enroll_error', { error: e.message }); res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
   });
 
+  // ==================== ONE-TIME SELF-SIGNUP LINK ====================
+  // Staff enter a name + phone (and the plan / length) and get a link. The customer opens
+  // /gym-signup.html?t=TOKEN, enters phone, first + last name and becomes an active member.
+  // Each link works for ONE signup only and expires after SIGNUP_DAYS. Nothing is sent to the
+  // panel here: the face photo stays a separate step (photo upload or the selfie link).
+  const SIGNUP_DAYS = 7;
+  const fillText = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (all, k) => (vars[k] !== undefined ? vars[k] : all));
+  function splitName(full) {
+    const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
+    return { firstName: (parts[0] || '').slice(0, 40), lastName: parts.slice(1).join(' ').slice(0, 40) };
+  }
+  // Last valid day for a membership that starts on startStr (same rules as the new-member form).
+  function membershipEnd(plan, startStr, months, endDate) {
+    if (endDate) return endDate;
+    if (months) return monthsEnd(startStr, months);
+    return plan.durationType === 'entries' ? addDays(startStr, 365) : addDays(startStr, plan.durationValue - 1);
+  }
+  const signupUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-signup.html?t=${token}`;
+
+  app.post('/api/gym/signup-links', gymAuth, async (req, res) => {
+    try {
+      const d = await database();
+      const name = String(req.body.name || '').trim().slice(0, 80);
+      const phone = cleanPhone(req.body.phone);
+      if (!name) return res.status(400).json({ success: false, error: 'חסר שם' });
+      if (!/^05\d{8}$/.test(phone)) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
+      const plan = await planFor(d, req.gym._id, req.body.planId);
+      if (!plan) return res.status(400).json({ success: false, error: 'יש לבחור מסלול' });
+      const months = parseMonths(req.body.months);
+      const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.endDate || '')) ? req.body.endDate : null;
+      if (!months && !endDate) return res.status(400).json({ success: false, error: 'בחרו את תוקף המנוי' });
+      if (endDate && endDate < todayStr()) return res.status(400).json({ success: false, error: 'תאריך הסיום כבר עבר' });
+      const dup = await d.collection('gym_members').findOne({ gymId: req.gym._id, phone });
+      if (dup) return res.status(409).json({ success: false, error: 'כבר קיים מנוי עם מספר הטלפון הזה' });
+      const token = crypto.randomBytes(16).toString('hex');
+      const doc = {
+        gymId: req.gym._id, token, name, phone, planId: plan._id,
+        months: endDate ? null : months, endDate: endDate || null,
+        createdBy: req.gymUser, createdAt: new Date(), expiresAt: new Date(Date.now() + SIGNUP_DAYS * 86400000), usedAt: null,
+      };
+      await d.collection('gym_signup_links').insertOne(doc);
+      logAction(req.gym._id, null, 'signup_link', req.gymUser, { name, phone });
+      const url = signupUrl(req, token);
+      const texts = await gymTexts();
+      const firstName = splitName(name).firstName;
+      res.json({
+        success: true, url, days: SIGNUP_DAYS, name, firstName, phone,
+        message: fillText(texts.signupWhatsapp, { name: firstName, gym: req.gym.name, link: url, days: SIGNUP_DAYS }),
+      });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+
+  // Open links (not used, not expired) so staff can see who hasn't signed up yet, and cancel.
+  app.get('/api/gym/signup-links', gymAuth, async (req, res) => {
+    try {
+      const d = await database();
+      const pm = await plansMap(d, req.gym._id);
+      const list = await d.collection('gym_signup_links').find({ gymId: req.gym._id, usedAt: null, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).limit(100).toArray();
+      res.json({ success: true, links: list.map(l => ({ id: String(l._id), name: l.name, phone: l.phone, planName: (pm[String(l.planId)] || {}).name || '', createdAt: l.createdAt, expiresAt: l.expiresAt, url: signupUrl(req, l.token) })) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.delete('/api/gym/signup-links/:id', gymAuth, async (req, res) => {
+    const id = oid(req.params.id); if (!id) return res.status(400).json({ success: false, error: 'bad_id' });
+    const d = await database();
+    const r = await d.collection('gym_signup_links').deleteOne({ _id: id, gymId: req.gym._id, usedAt: null });
+    if (!r.deletedCount) return res.status(404).json({ success: false, error: 'הקישור לא נמצא או שכבר נוצל' });
+    logAction(req.gym._id, null, 'signup_link_cancel', req.gymUser, {});
+    res.json({ success: true });
+  });
+
+  async function signupLink(token) {
+    if (!/^[0-9a-f]{32}$/.test(String(token || ''))) return null;
+    const d = await database();
+    const link = await d.collection('gym_signup_links').findOne({ token, usedAt: null, expiresAt: { $gt: new Date() } });
+    if (!link) return null;
+    const gym = await d.collection('gyms').findOne({ _id: link.gymId });
+    if (!gym || gym.disabled) return null;
+    return { link, gym };
+  }
+  app.get('/api/gym/signup/:token', async (req, res) => {
+    try {
+      const texts = await gymTexts();
+      const x = await signupLink(req.params.token);
+      if (!x) return res.status(404).json({ success: false, error: texts.signupInvalid, texts });
+      const n = splitName(x.link.name);
+      res.json({ success: true, gymName: x.gym.name, firstName: n.firstName, lastName: n.lastName, phone: x.link.phone, texts });
+    } catch (e) { res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
+  });
+  app.post('/api/gym/signup/:token', loginLimiter, async (req, res) => {
+    let claimed = null;
+    try {
+      const texts = await gymTexts();
+      const x = await signupLink(req.params.token);
+      if (!x) return res.status(404).json({ success: false, error: texts.signupInvalid });
+      const { link, gym } = x;
+      const m = sanitizeMember(req.body);
+      if (!m.firstName) return res.status(400).json({ success: false, error: 'חסר שם פרטי' });
+      if (!m.lastName) return res.status(400).json({ success: false, error: 'חסר שם משפחה' });
+      if (!/^05\d{8}$/.test(m.phone)) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
+      const d = await database();
+      const plan = await d.collection('gym_plans').findOne({ _id: link.planId, gymId: gym._id });
+      if (!plan) return res.status(400).json({ success: false, error: 'המסלול כבר לא קיים. פנו לחדר הכושר.' });
+      const dup = await d.collection('gym_members').findOne({ gymId: gym._id, phone: m.phone });
+      if (dup) return res.status(409).json({ success: false, error: 'מספר הטלפון הזה כבר רשום בחדר הכושר. פנו לצוות.' });
+      // Claim the link atomically: two taps / two phones can't both use it.
+      const c = await d.collection('gym_signup_links').updateOne({ _id: link._id, usedAt: null }, { $set: { usedAt: new Date() } });
+      if (!c.modifiedCount) return res.status(404).json({ success: false, error: texts.signupInvalid });
+      claimed = link._id;
+      const startDate = todayStr();
+      const endDate = membershipEnd(plan, startDate, link.months, link.endDate && link.endDate >= startDate ? link.endDate : null);
+      const doc = {
+        firstName: m.firstName, lastName: m.lastName, phone: m.phone, notes: '', card: '', pin: '', consent: false,
+        startDate, endDate, planId: plan._id, gymId: gym._id, frozen: false, panelSync: 'none',
+        createdAt: new Date(), createdBy: 'self-signup', signupLinkId: link._id,
+      };
+      if (plan.durationType === 'entries') doc.entriesLeft = plan.durationValue;
+      if (link.months) doc.months = link.months;
+      const r = await d.collection('gym_members').insertOne(doc);
+      await d.collection('gym_signup_links').updateOne({ _id: link._id }, { $set: { memberId: r.insertedId } });
+      logAction(gym._id, r.insertedId, 'self_signup', 'member', { name: `${m.firstName} ${m.lastName}`, invitedBy: link.createdBy });
+      dbg(gym._id, 'self_signup', { member: String(r.insertedId) });
+      res.json({ success: true, firstName: m.firstName, gymName: gym.name });
+    } catch (e) {
+      if (claimed) { try { const d = await database(); await d.collection('gym_signup_links').updateOne({ _id: claimed, memberId: { $exists: false } }, { $set: { usedAt: null } }); } catch (e2) {} }
+      dbg(null, 'self_signup_error', { error: e.message });
+      res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' });
+    }
+  });
+
   // ==================== ENTRY LOG ====================
   function publicEntry(e) {
     return {
@@ -961,6 +1091,17 @@ module.exports = function registerGym(app, deps) {
   const GYM_TEXT_DEFAULTS = {
     statsNoExitTitle: 'נדרש פנל יציאה',
     statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדאור.',
+    // Self-signup page (gym-signup.html) + the WhatsApp message. Placeholders: {gym} {name} {link} {days}.
+    signupTitle: 'הרשמה ל{gym}',
+    signupIntro: 'מלאו את הפרטים כדי להצטרף. הקישור מיועד להרשמה אחת בלבד.',
+    signupPhoneLabel: 'טלפון נייד',
+    signupFirstLabel: 'שם פרטי',
+    signupLastLabel: 'שם משפחה',
+    signupButton: 'הרשמה',
+    signupDoneTitle: 'נרשמת בהצלחה!',
+    signupDoneBody: 'ברוכים הבאים ל{gym}, {name}. צוות חדר הכושר ימשיך איתך משם.',
+    signupInvalid: 'הקישור לא בתוקף או שכבר נוצל. בקשו קישור חדש מחדר הכושר.',
+    signupWhatsapp: 'שלום {name}, להרשמה ל{gym} מלאו את הפרטים בקישור: {link} (הקישור להרשמה אחת ותקף {days} ימים)',
   };
   async function gymTexts() {
     const d = await database();

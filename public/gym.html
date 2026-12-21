@@ -378,8 +378,10 @@ let PLANS_CACHE = null;
 async function getPlans(force) { if (!PLANS_CACHE || force) PLANS_CACHE = (await api('/api/gym/plans')).plans; return PLANS_CACHE; }
 async function viewMembers() {
   const qs = new URLSearchParams({ status: memState.status, q: memState.q, page: memState.page });
-  const j = await api('/api/gym/members?' + qs);
+  const [j, sl] = await Promise.all([api('/api/gym/members?' + qs), api('/api/gym/signup-links').catch(() => ({ links: [] }))]);
   const c = j.counts;
+  const links = sl.links || [];
+  const linksCard = links.length ? `<section class="card" aria-label="ממתינים להרשמה"><h2 style="margin:0 0 8px;font-size:16px">ממתינים להרשמה (${links.length})</h2><div class="tw"><table style="min-width:620px"><thead><tr><th>שם</th><th>טלפון</th><th>מסלול</th><th>נשלח</th><th>בתוקף עד</th><th></th></tr></thead><tbody>${links.map(l => `<tr><td>${esc(l.name)}</td><td style="white-space:nowrap">${telLink(l.phone)}</td><td>${esc(l.planName)}</td><td>${fmtDT(l.createdAt)}</td><td>${fmtDT(l.expiresAt)}</td><td style="white-space:nowrap"><button class="btn" data-slcopy="${esc(l.url)}">העתקת קישור</button> <button class="btn" data-slcancel="${l.id}">ביטול</button></td></tr>`).join('')}</tbody></table></div></section>` : '';
   const chips = [['all', 'הכל', c.all], ['active', 'פעילים', c.active + c.expiring], ['expiring', 'פגים השבוע', c.expiring], ['frozen', 'מוקפאים', c.frozen], ['expired', 'לא בתוקף', c.expired]]
     .map(([k, l, n]) => `<button class="chip" data-st="${k}" aria-pressed="${memState.status === k}">${l} (${n})</button>`).join('');
   const rows = j.members.map(m => `<tr class="click" data-id="${m.id}"><td class="name"><a href="#member/${m.id}">${esc(m.firstName)} ${esc(m.lastName)}</a></td><td style="white-space:nowrap">${telLink(m.phone)}</td><td>${esc(m.planName)}</td><td>${fmtDate(m.endDate)}${m.entriesLeft !== null ? ` <span class="small">(${m.entriesLeft} כניסות)</span>` : ''}</td><td>${m.lastEntry ? fmtDT(m.lastEntry) : '-'}</td><td>${creds(m)}</td><td>${statusBadge(m)}</td></tr>`).join('');
@@ -389,12 +391,18 @@ async function viewMembers() {
     const s = $('#memSearch'); let tm; s.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { memState.q = s.value; memState.page = 1; route().then(() => { const n = $('#memSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 350); });
     document.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', (e) => { if (!e.target.closest('a')) location.hash = '#member/' + tr.dataset.id; }));
     $('#newMem').addEventListener('click', newMemberFlow);
+    $('#newLink').addEventListener('click', signupLinkFlow);
+    document.querySelectorAll('[data-slcopy]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.slcopy); toast('הקישור הועתק'); } catch (e) { prompt('העתיקו את הקישור', b.dataset.slcopy); } }));
+    document.querySelectorAll('[data-slcancel]').forEach(b => b.addEventListener('click', async () => {
+      if (!await confirmBox('לבטל את קישור ההרשמה? הלקוח לא יוכל להשתמש בו.', 'ביטול הקישור', true)) return;
+      try { await api('/api/gym/signup-links/' + b.dataset.slcancel, { method: 'DELETE' }); toast('הקישור בוטל'); route(); } catch (e) { toast(e.message); }
+    }));
     $('#prevP') && $('#prevP').addEventListener('click', () => { memState.page--; route(); });
     $('#nextP') && $('#nextP').addEventListener('click', () => { memState.page++; route(); });
   });
   return header('מנויים', `${c.all} מנויים`,
-    `<label class="f">חיפוש מנוי<input class="in" id="memSearch" type="search" placeholder="שם או טלפון" value="${esc(memState.q)}" style="width:260px;max-width:100%"></label><button class="btn primary" id="newMem">מנוי חדש</button>`)
-    + `<div class="chips" role="group" aria-label="סינון לפי סטטוס">${chips}</div>
+    `<label class="f">חיפוש מנוי<input class="in" id="memSearch" type="search" placeholder="שם או טלפון" value="${esc(memState.q)}" style="width:260px;max-width:100%"></label><button class="btn" id="newLink">קישור הרשמה</button><button class="btn primary" id="newMem">מנוי חדש</button>`)
+    + linksCard + `<div class="chips" role="group" aria-label="סינון לפי סטטוס">${chips}</div>
     <section class="card">${j.members.length ? `<div class="tw"><table style="min-width:860px"><thead><tr><th>שם</th><th>טלפון</th><th>מסלול</th><th>בתוקף עד</th><th>כניסה אחרונה</th><th>אמצעי כניסה</th><th>סטטוס</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="empty">${c.all ? 'אין מנויים שמתאימים לסינון.' : 'עדיין אין מנויים. צרו מסלול ואז הוסיפו מנוי ראשון.'}</div>`}
     ${j.total > j.pageSize ? `<div class="pager"><span>עמוד ${j.page} מתוך ${pages}</span><span style="display:flex;gap:8px"><button class="btn" id="prevP" ${j.page <= 1 ? 'disabled' : ''}>הקודם</button><button class="btn" id="nextP" ${j.page >= pages ? 'disabled' : ''}>הבא</button></span></div>` : ''}</section>`;
@@ -439,6 +447,50 @@ async function newMemberFlow() {
     });
   });
 }
+// One-time signup link: staff enter name + phone (+ plan and length), the customer fills the rest.
+async function signupLinkFlow() {
+  const plans = await getPlans(true);
+  if (!plans.length) { toast('צרו קודם מסלול במסך מסלולים'); location.hash = '#plans'; return; }
+  openModal(`<h2>קישור הרשמה למנוי חדש</h2>
+    <p class="small" style="margin:0">הלקוח מקבל קישור, ממלא טלפון, שם פרטי ושם משפחה, ונרשם בעצמו. הקישור טוב להרשמה אחת בלבד.</p>
+    <label class="f">שם<input class="in" id="slN" required></label>
+    <label class="f">טלפון נייד<input class="in" id="slP" type="tel" inputmode="tel" maxlength="12" placeholder="05X-XXXXXXX"></label>
+    <label class="f">מסלול<select class="in" id="slPlan">${plans.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+    <fieldset style="border:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px"><legend class="small" style="padding:0;margin-bottom:4px">תוקף המנוי (מתחיל ביום ההרשמה)</legend>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="check"><input type="radio" name="slMode" value="months" checked>לפי חודשים</label><label class="check"><input type="radio" name="slMode" value="date">עד תאריך מסוים</label></div>
+      <label class="f" id="slMonthsBox">מספר חודשים<select class="in" id="slMonths">${monthOptions(1)}</select></label>
+      <label class="f hidden" id="slDateBox">חסום החל מהיום שאחרי<input class="in" type="date" id="slUntil" min="${todayISO()}"></label></fieldset>
+    <div class="err" id="slErr" role="alert"></div>
+    <div class="acts"><button class="btn" data-close>ביטול</button><button class="btn primary" id="slSave">יצירת קישור</button></div>`,
+  (bg, close) => {
+    const byDate = () => bg.querySelector('input[name=slMode]:checked').value === 'date';
+    bg.querySelectorAll('input[name=slMode]').forEach(r => r.addEventListener('change', () => { $('#slMonthsBox', bg).classList.toggle('hidden', byDate()); $('#slDateBox', bg).classList.toggle('hidden', !byDate()); }));
+    const syncPlan = () => { const p = plans.find(x => x.id === $('#slPlan', bg).value); $('#slMonths', bg).value = String(defaultMonths(p)); };
+    $('#slPlan', bg).addEventListener('change', syncPlan); syncPlan();
+    $('#slSave', bg).addEventListener('click', async () => {
+      const ph = $('#slP', bg).value.replace(/\D/g, '');
+      if (!$('#slN', bg).value.trim()) { $('#slErr', bg).textContent = 'חסר שם'; $('#slN', bg).focus(); return; }
+      if (!/^05\d{8}$/.test(ph)) { $('#slErr', bg).textContent = 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05'; $('#slP', bg).focus(); return; }
+      if (byDate() && !$('#slUntil', bg).value) { $('#slErr', bg).textContent = 'בחרו תאריך סיום'; return; }
+      const b = $('#slSave', bg); b.disabled = true;
+      try {
+        const r = await api('/api/gym/signup-links', { method: 'POST', body: { name: $('#slN', bg).value, phone: ph, planId: $('#slPlan', bg).value, ...(byDate() ? { endDate: $('#slUntil', bg).value } : { months: $('#slMonths', bg).value }) } });
+        close(); showSignupLink(r);
+      } catch (e) { $('#slErr', bg).textContent = e.message; b.disabled = false; }
+    });
+  });
+}
+function showSignupLink(r) {
+  const wa = `https://wa.me/${/^05\d{8}$/.test(r.phone) ? '972' + r.phone.slice(1) : ''}?text=${encodeURIComponent(r.message)}`;
+  openModal(`<h2>קישור הרשמה ל${esc(r.firstName)}</h2>
+    <p class="small" style="margin:0">הקישור טוב להרשמה אחת ותקף ${r.days} ימים. אחרי שהלקוח נרשם הוא יופיע ברשימת המנויים.</p>
+    <input class="in" readonly dir="ltr" value="${esc(r.url)}" id="slUrl" aria-label="הקישור">
+    <div class="acts"><button class="btn" data-close>סגירה</button><button class="btn" id="slCopy">העתקת קישור</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(wa)}" target="_blank" rel="noopener">שליחה בווטסאפ</a></div>`,
+  (bg) => {
+    $('#slCopy', bg).addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.url); toast('הקישור הועתק'); } catch (e) { $('#slUrl', bg).select(); } });
+  });
+  route();
+}
 const monthOptions = (sel) => Array.from({ length: 12 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n === 1 ? 'חודש אחד' : n + ' חודשים'}</option>`).join('');
 function defaultMonths(p) {
   if (!p) return 1;
@@ -454,7 +506,7 @@ function monthsEndISO(start, months) {
 }
 
 // ---------- MEMBER CARD ----------
-const ACTION = { enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
+const ACTION = { self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
 async function viewMember(id) {
   const j = await api('/api/gym/members/' + encodeURIComponent(id));
   const m = j.member, p = j.plan;
