@@ -960,7 +960,7 @@ module.exports = function registerGym(app, deps) {
   // Portal texts the manager can edit from manager-v2 (settings key 'gymTexts'); empty → default.
   const GYM_TEXT_DEFAULTS = {
     statsNoExitTitle: 'נדרש פנל יציאה',
-    statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדור.',
+    statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדאור.',
   };
   async function gymTexts() {
     const d = await database();
