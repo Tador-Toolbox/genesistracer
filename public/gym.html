@@ -452,7 +452,7 @@ async function signupLinkFlow() {
   const plans = await getPlans(true);
   if (!plans.length) { toast('צרו קודם מסלול במסך מסלולים'); location.hash = '#plans'; return; }
   openModal(`<h2>קישור הרשמה למנוי חדש</h2>
-    <p class="small" style="margin:0">הלקוח מקבל קישור, ממלא טלפון, שם פרטי ושם משפחה, ונרשם בעצמו. הקישור טוב להרשמה אחת בלבד.</p>
+    <p class="small" style="margin:0">הלקוח מקבל קישור, ממלא טלפון, שם פרטי ושם משפחה, מצלם תמונה לזיהוי פנים ונרשם בעצמו. התמונה נשלחת ישירות לדלת. הקישור טוב להרשמה אחת בלבד.</p>
     <label class="f">שם<input class="in" id="slN" required></label>
     <label class="f">טלפון נייד<input class="in" id="slP" type="tel" inputmode="tel" maxlength="12" placeholder="05X-XXXXXXX"></label>
     <label class="f">מסלול<select class="in" id="slPlan">${plans.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
@@ -518,7 +518,7 @@ async function viewMember(id) {
   else if (m.status === 'expiring') notice = `<div class="note" role="status">המנוי פג ב-${fmtDate(m.endDate)}. אחרי תאריך זה הדלת לא תיפתח ל${esc(m.firstName)}.</div>`;
   else if (m.status === 'frozen') notice = `<div class="note info" role="status">המנוי מוקפא${m.frozenUntil ? ` עד ${fmtDate(m.frozenUntil)}` : ''}. ימי ההקפאה יתווספו לתאריך הסיום בהפשרה.</div>`;
   if (m.panelSync === 'pending' || m.panelSync === 'needs_update') notice += `<div class="note" role="status" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>השינוי נשמר, אבל הפנל עדיין לא עודכן (כנראה לא היה מחובר).</span><button class="btn" id="syncPanel">עדכון הפנל עכשיו</button></div>`;
-  const faceState = m.faceOnPanel ? 'פעיל בפנל' : (m.faceSaved ? 'הוסר מהפנל בזמן ההקפאה · יוחזר בהפשרה' : (m.enrollPending ? 'נשלח קישור למנוי · ממתין לתמונה' : 'אין תמונה בפנל'));
+  const faceState = m.faceOnPanel ? 'פעיל בפנל' : (m.faceSaved ? (m.frozen ? 'הוסר מהפנל בזמן ההקפאה · יוחזר בהפשרה' : 'התמונה שמורה וממתינה לשליחה לפנל') : (m.enrollPending ? 'נשלח קישור למנוי · ממתין לתמונה' : 'אין תמונה בפנל'));
   const faceBtn = m.frozen && !m.faceOnPanel && !m.faceSaved ? `<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button>`
     : m.frozen ? '' : `<span style="display:flex;gap:8px;flex-wrap:wrap">${m.faceOnPanel ? '' : '<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button><button class="btn" id="enrollBtn">קישור לצילום</button>'}<button class="btn" id="photoBtn">${m.faceOnPanel ? 'החלפת תמונה' : 'העלאת תמונה'}</button></span>`;
   const hist = j.entries.length ? `<div class="tw"><table style="min-width:460px"><thead><tr><th>מועד</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין כניסות רשומות.</div>';

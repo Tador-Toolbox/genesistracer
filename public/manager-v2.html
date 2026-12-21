@@ -1840,9 +1840,9 @@
     // Labels for the editable gym texts, grouped. Keys come from the server (GYM_TEXT_DEFAULTS).
     const GYM_TEXT_GROUPS = [
       ['מסך סטטיסטיקה כשאין פנל יציאה', { statsNoExitTitle: 'כותרת', statsNoExitBody: 'טקסט' }],
-      ['דף הרשמה עצמית (קישור הרשמה)', { signupTitle: 'כותרת', signupIntro: 'הסבר מתחת לכותרת', signupPhoneLabel: 'תווית טלפון', signupFirstLabel: 'תווית שם פרטי', signupLastLabel: 'תווית שם משפחה', signupButton: 'כפתור שליחה', signupDoneTitle: 'כותרת אחרי הרשמה', signupDoneBody: 'טקסט אחרי הרשמה', signupInvalid: 'קישור לא בתוקף / כבר נוצל', signupWhatsapp: 'הודעת ווטסאפ עם הקישור' }],
+      ['דף הרשמה עצמית (קישור הרשמה)', { signupTitle: 'כותרת', signupIntro: 'הסבר מתחת לכותרת', signupPhoneLabel: 'תווית טלפון', signupFirstLabel: 'תווית שם פרטי', signupLastLabel: 'תווית שם משפחה', signupPhotoTitle: 'כותרת צילום', signupPhotoTips: 'הנחיות לצילום', signupPhotoButton: 'כפתור צילום', signupPhotoRetake: 'כפתור צילום מחדש', signupGallery: 'קישור בחירה מהגלריה', signupConsent: 'אישור שימוש בתמונה', signupButton: 'כפתור שליחה', signupDoneTitle: 'כותרת אחרי הרשמה', signupDoneBody: 'טקסט אחרי הרשמה', signupPhotoPending: 'תוספת כשהפנל לא היה מחובר', signupInvalid: 'קישור לא בתוקף / כבר נוצל', signupWhatsapp: 'הודעת ווטסאפ עם הקישור' }],
     ];
-    const GYM_TEXT_LONG = ['statsNoExitBody', 'signupIntro', 'signupDoneBody', 'signupInvalid', 'signupWhatsapp'];
+    const GYM_TEXT_LONG = ['statsNoExitBody', 'signupPhotoTips', 'signupConsent', 'signupPhotoPending', 'signupIntro', 'signupDoneBody', 'signupInvalid', 'signupWhatsapp'];
     async function v2LoadGymTexts() {
       try {
         const j = await gymPost('/api/manager/gyms/texts', {});

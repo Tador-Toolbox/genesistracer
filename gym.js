@@ -873,9 +873,10 @@ module.exports = function registerGym(app, deps) {
 
   // ==================== ONE-TIME SELF-SIGNUP LINK ====================
   // Staff enter a name + phone (and the plan / length) and get a link. The customer opens
-  // /gym-signup.html?t=TOKEN, enters phone, first + last name and becomes an active member.
-  // Each link works for ONE signup only and expires after SIGNUP_DAYS. Nothing is sent to the
-  // panel here: the face photo stays a separate step (photo upload or the selfie link).
+  // /gym-signup.html?t=TOKEN, enters phone, first + last name, takes a selfie and becomes an active
+  // member. The selfie goes straight to the panel (same as the selfie link); if the panel is
+  // offline the photo is kept as a private copy and panelSync = 'pending' so staff can retry.
+  // Each link works for ONE signup only and expires after SIGNUP_DAYS.
   const SIGNUP_DAYS = 7;
   const fillText = (t, vars) => String(t || '').replace(/\{(\w+)\}/g, (all, k) => (vars[k] !== undefined ? vars[k] : all));
   function splitName(full) {
@@ -959,7 +960,7 @@ module.exports = function registerGym(app, deps) {
       res.json({ success: true, gymName: x.gym.name, firstName: n.firstName, lastName: n.lastName, phone: x.link.phone, texts });
     } catch (e) { res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
   });
-  app.post('/api/gym/signup/:token', loginLimiter, async (req, res) => {
+  app.post('/api/gym/signup/:token', loginLimiter, upload.single('photo'), async (req, res) => {
     let claimed = null;
     try {
       const texts = await gymTexts();
@@ -970,6 +971,8 @@ module.exports = function registerGym(app, deps) {
       if (!m.firstName) return res.status(400).json({ success: false, error: 'חסר שם פרטי' });
       if (!m.lastName) return res.status(400).json({ success: false, error: 'חסר שם משפחה' });
       if (!/^05\d{8}$/.test(m.phone)) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
+      if (!req.file || !req.file.buffer || !req.file.buffer.length) return res.status(400).json({ success: false, error: 'לא צולמה תמונה' });
+      if (req.body.consent !== 'true') return res.status(400).json({ success: false, error: 'יש לאשר את השימוש בתמונה' });
       const d = await database();
       const plan = await d.collection('gym_plans').findOne({ _id: link.planId, gymId: gym._id });
       if (!plan) return res.status(400).json({ success: false, error: 'המסלול כבר לא קיים. פנו לחדר הכושר.' });
@@ -982,7 +985,7 @@ module.exports = function registerGym(app, deps) {
       const startDate = todayStr();
       const endDate = membershipEnd(plan, startDate, link.months, link.endDate && link.endDate >= startDate ? link.endDate : null);
       const doc = {
-        firstName: m.firstName, lastName: m.lastName, phone: m.phone, notes: '', card: '', pin: '', consent: false,
+        firstName: m.firstName, lastName: m.lastName, phone: m.phone, notes: '', card: '', pin: '', consent: true, consentAt: new Date(), consentVia: 'self',
         startDate, endDate, planId: plan._id, gymId: gym._id, frozen: false, panelSync: 'none',
         createdAt: new Date(), createdBy: 'self-signup', signupLinkId: link._id,
       };
@@ -991,8 +994,21 @@ module.exports = function registerGym(app, deps) {
       const r = await d.collection('gym_members').insertOne(doc);
       await d.collection('gym_signup_links').updateOne({ _id: link._id }, { $set: { memberId: r.insertedId } });
       logAction(gym._id, r.insertedId, 'self_signup', 'member', { name: `${m.firstName} ${m.lastName}`, invitedBy: link.createdBy });
-      dbg(gym._id, 'self_signup', { member: String(r.insertedId) });
-      res.json({ success: true, firstName: m.firstName, gymName: gym.name });
+      // Selfie → panel. The member already exists, so a panel problem never loses the signup:
+      // keep a private copy of the photo and leave panelSync 'pending' for a retry from the member card.
+      let panel = { results: [] };
+      try { panel = await syncMember(gym, await reloadMember(r.insertedId), { newPhoto: req.file.buffer }); }
+      catch (e) { panel = { results: [{ error: e.message }] }; }
+      const photoOk = (panel.results || []).length > 0 && panel.results.every(x => x.ok);
+      if (!photoOk) {
+        try {
+          const snap = await snapshotSave(gym._id, req.file.buffer);
+          await d.collection('gym_members').updateOne({ _id: r.insertedId }, { $set: { snapshot: snap, panelSync: 'pending' } });
+        } catch (e) { dbg(gym._id, 'self_signup_snapshot_error', { error: e.message }); }
+      }
+      logAction(gym._id, r.insertedId, 'self_enroll', 'member', { results: panel.results });
+      dbg(gym._id, 'self_signup', { member: String(r.insertedId), photoOk, results: panel.results });
+      res.json({ success: true, firstName: m.firstName, gymName: gym.name, photoOk });
     } catch (e) {
       if (claimed) { try { const d = await database(); await d.collection('gym_signup_links').updateOne({ _id: claimed, memberId: { $exists: false } }, { $set: { usedAt: null } }); } catch (e2) {} }
       dbg(null, 'self_signup_error', { error: e.message });
@@ -1097,11 +1113,18 @@ module.exports = function registerGym(app, deps) {
     signupPhoneLabel: 'טלפון נייד',
     signupFirstLabel: 'שם פרטי',
     signupLastLabel: 'שם משפחה',
+    signupPhotoTitle: 'צילום תמונה לכניסה',
+    signupPhotoTips: 'התמונה תשמש לפתיחת הדלת בזיהוי פנים.\nתאורה טובה, הפנים מול המצלמה, בלי משקפי שמש, כובע או מסכה, ורק אתם בתמונה.',
+    signupPhotoButton: 'צילום תמונה',
+    signupPhotoRetake: 'צילום מחדש',
+    signupGallery: 'או בחירת תמונה מהגלריה',
+    signupConsent: 'אני מסכים/ה שחדר הכושר ישתמש בתמונת הפנים שלי לצורך כניסה.',
     signupButton: 'הרשמה',
     signupDoneTitle: 'נרשמת בהצלחה!',
     signupDoneBody: 'ברוכים הבאים ל{gym}, {name}. צוות חדר הכושר ימשיך איתך משם.',
+    signupPhotoPending: 'התמונה נשמרה ותישלח לדלת בקרוב. אם הדלת לא מזהה אותך, פנו לצוות.',
     signupInvalid: 'הקישור לא בתוקף או שכבר נוצל. בקשו קישור חדש מחדר הכושר.',
-    signupWhatsapp: 'שלום {name}, להרשמה ל{gym} מלאו את הפרטים בקישור: {link} (הקישור להרשמה אחת ותקף {days} ימים)',
+    signupWhatsapp: 'שלום {name}, להרשמה ל{gym} מלאו את הפרטים וצלמו תמונה לכניסה בקישור: {link} (הקישור להרשמה אחת ותקף {days} ימים)',
   };
   async function gymTexts() {
     const d = await database();

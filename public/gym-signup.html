@@ -22,6 +22,14 @@ p{margin:0}.muted{color:var(--muted);font-size:14px;white-space:pre-line}
 .btn.primary{background:var(--accent);color:#fff}
 .btn:disabled{opacity:.6;cursor:default}
 .btn:focus-visible,.in:focus-visible{outline:3px solid #1F6FEB;outline-offset:2px}
+.preview{width:200px;height:200px;border-radius:50%;overflow:hidden;margin:0 auto;background:#E9EBEF;border:2px dashed #A9AFB9;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;text-align:center}
+.preview img{width:100%;height:100%;object-fit:cover}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid #C9CDD4}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}
+.check input{width:22px;height:22px;margin-top:2px;flex:none}
+h2{margin:6px 0 0;font-size:19px}
+.spin{width:22px;height:22px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .err{color:#8F0A1A;font-weight:600;min-height:1.2em}
 .ok{background:#E3F4EC;color:#0B5C3B;border-color:#B7E1CB;text-align:center}
 .hidden{display:none!important}
@@ -41,6 +49,18 @@ p{margin:0}.muted{color:var(--muted);font-size:14px;white-space:pre-line}
     <label class="f"><span id="lPhone"></span><input class="in" id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="12" dir="ltr" style="text-align:right" placeholder="05X-XXXXXXX"></label>
     <label class="f"><span id="lFirst"></span><input class="in" id="first" autocomplete="given-name" maxlength="40"></label>
     <label class="f"><span id="lLast"></span><input class="in" id="last" autocomplete="family-name" maxlength="40"></label>
+    <h2 id="photoTitle"></h2>
+    <p class="muted" id="photoTips"></p>
+    <div class="preview" id="preview" aria-live="polite">📷</div>
+    <label class="btn ghost" style="position:relative">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <span id="pickText"></span>
+      <input type="file" id="file" accept="image/*" capture="user" style="position:absolute;inset:0;opacity:0;cursor:pointer">
+    </label>
+    <label class="muted" style="display:block;text-align:center;text-decoration:underline;cursor:pointer;position:relative;padding:6px 0"><span id="galleryText"></span>
+      <input type="file" id="fileGallery" accept="image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer">
+    </label>
+    <label class="check"><input type="checkbox" id="consent"><span id="consentText"></span></label>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary" id="send" type="submit"></button>
   </form>
@@ -54,7 +74,7 @@ p{margin:0}.muted{color:var(--muted);font-size:14px;white-space:pre-line}
 'use strict';
 const $ = (id) => document.getElementById(id);
 const token = new URLSearchParams(location.search).get('t') || '';
-let T = {}, GYM = '';
+let T = {}, GYM = '', blob = null;
 const fill = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (a, k) => (v[k] !== undefined ? v[k] : a));
 function show(id) { ['loading', 'bad', 'form', 'done'].forEach(x => $(x).classList.toggle('hidden', x !== id)); }
 function bad(msg) { $('badText').textContent = msg || 'הקישור לא בתוקף'; show('bad'); }
@@ -73,12 +93,45 @@ function bad(msg) { $('badText').textContent = msg || 'הקישור לא בתו�
     $('lFirst').textContent = T.signupFirstLabel;
     $('lLast').textContent = T.signupLastLabel;
     $('send').textContent = T.signupButton;
+    $('photoTitle').textContent = T.signupPhotoTitle;
+    $('photoTips').textContent = T.signupPhotoTips;
+    $('pickText').textContent = T.signupPhotoButton;
+    $('galleryText').textContent = T.signupGallery;
+    $('consentText').textContent = T.signupConsent;
     $('phone').value = j.phone || '';
     $('first').value = j.firstName || '';
     $('last').value = j.lastName || '';
     show('form');
   } catch (e) { bad('שגיאה בטעינה. נסו שוב.'); }
 })();
+
+// Shrink the photo before upload (phone photos are several MB). Same as gym-enroll.html.
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1000, k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => (b ? resolve(b) : reject(new Error('לא ניתן לקרוא את התמונה'))), 'image/jpeg', 0.9);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => reject(new Error('לא ניתן לקרוא את התמונה'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+const onPick = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  $('err').textContent = '';
+  try {
+    blob = await shrink(f);
+    const img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(blob);
+    $('preview').innerHTML = ''; $('preview').appendChild(img);
+    $('pickText').textContent = T.signupPhotoRetake;
+  } catch (e) { blob = null; $('err').textContent = e.message; }
+};
+$('file').addEventListener('change', onPick);
+$('fileGallery').addEventListener('change', onPick);
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -87,16 +140,24 @@ $('form').addEventListener('submit', async (e) => {
   if (!/^05\d{8}$/.test(phone)) { $('err').textContent = 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05'; $('phone').focus(); return; }
   if (!firstName) { $('err').textContent = 'חסר שם פרטי'; $('first').focus(); return; }
   if (!lastName) { $('err').textContent = 'חסר שם משפחה'; $('last').focus(); return; }
-  $('err').textContent = ''; $('send').disabled = true;
+  if (!blob) { $('err').textContent = 'צלמו תמונה לכניסה'; return; }
+  if (!$('consent').checked) { $('err').textContent = 'יש לאשר את השימוש בתמונה'; $('consent').focus(); return; }
+  const btn = $('send');
+  const reset = () => { btn.disabled = false; btn.textContent = T.signupButton; };
+  $('err').textContent = ''; btn.disabled = true; btn.innerHTML = '<span class="spin" aria-hidden="true"></span>';
+  btn.appendChild(document.createTextNode(T.signupButton + '…'));
   try {
-    const r = await fetch('/api/gym/signup/' + encodeURIComponent(token), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, firstName, lastName }) });
+    const fd = new FormData();
+    fd.append('phone', phone); fd.append('firstName', firstName); fd.append('lastName', lastName);
+    fd.append('consent', 'true'); fd.append('photo', blob, 'selfie.jpg');
+    const r = await fetch('/api/gym/signup/' + encodeURIComponent(token), { method: 'POST', body: fd });
     let j = {}; try { j = await r.json(); } catch (x) {}
     if (r.status === 404) return bad(j.error);
-    if (!r.ok || !j.success) { $('err').textContent = j.error || 'שגיאה. נסו שוב.'; $('send').disabled = false; return; }
+    if (!r.ok || !j.success) { $('err').textContent = j.error || 'שגיאה. נסו שוב.'; reset(); return; }
     $('doneTitle').textContent = fill(T.signupDoneTitle, { gym: GYM, name: firstName });
-    $('doneText').textContent = fill(T.signupDoneBody, { gym: GYM, name: firstName });
+    $('doneText').textContent = fill(T.signupDoneBody, { gym: GYM, name: firstName }) + (j.photoOk ? '' : '\n\n' + fill(T.signupPhotoPending, { gym: GYM, name: firstName }));
     show('done');
-  } catch (x) { $('err').textContent = 'אין חיבור. נסו שוב.'; $('send').disabled = false; }
+  } catch (x) { $('err').textContent = 'אין חיבור. נסו שוב.'; reset(); }
 });
 </script>
 </body>
