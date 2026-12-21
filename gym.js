@@ -319,6 +319,7 @@ module.exports = function registerGym(app, deps) {
       if (!plan) return res.status(400).json({ success: false, error: 'יש לבחור מסלול' });
       const dup = await d.collection('gym_members').findOne({ gymId: req.gym._id, phone: m.phone });
       if (dup) return res.status(409).json({ success: false, error: 'כבר קיים מנוי עם מספר הטלפון הזה' });
+      if (m.pin && (req.gym.doorCodes || []).some(c => c.code === m.pin)) return res.status(409).json({ success: false, error: 'הקוד הזה משמש כקוד כניסה קבוע של חדר הכושר — בחרו קוד אחר' });
       m.startDate = m.startDate || todayStr();
       if (m.endDate && m.endDate < m.startDate) return res.status(400).json({ success: false, error: 'תאריך הסיום לפני תאריך ההתחלה' });
       const months = parseMonths(req.body.months);
@@ -610,6 +611,7 @@ module.exports = function registerGym(app, deps) {
       const u = sanitizeMember({ ...m, ...req.body });
       if (!u.firstName) return res.status(400).json({ success: false, error: 'חסר שם פרטי' });
       if (u.pin && u.pin.length < 4) return res.status(400).json({ success: false, error: 'קוד אישי: 4 עד 8 ספרות' });
+      if (u.pin && (req.gym.doorCodes || []).some(c => c.code === u.pin)) return res.status(409).json({ success: false, error: 'הקוד הזה משמש כקוד כניסה קבוע של חדר הכושר — בחרו קוד אחר' });
       if (u.card && u.card.length < 6) return res.status(400).json({ success: false, error: 'מספר כרטיס לא תקין' });
       if (u.phone !== m.phone && !/^05\d{8}$/.test(u.phone)) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
       const set = { ...u, updatedAt: new Date() };
@@ -1081,6 +1083,108 @@ module.exports = function registerGym(app, deps) {
       const out = [];
       for (const g of rows) out.push({ id: String(g._id), name: g.name, phone: g.phone, date: g.date, start: g.start, end: g.end, oneTime: g.oneTime, pin: g.pin, status: await guestStatus(d, g), createdAt: g.createdAt, createdBy: g.createdBy });
       res.json({ success: true, guests: out });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+
+  // ---------- 🔢 fixed door codes (typed on the door keypad) ----------
+  // Up to 5 permanent PIN codes per gym, created on EVERY door. The system keeps the name + code and the
+  // panel record id per door, so the gym can see / change / delete them; a door that failed is retried by "sync".
+  const DOOR_CODES_MAX = 5;
+  const DOOR_CODE_PREFIX = 'קוד קבוע ';
+  const PERMANENT = { effective: 0, expired: 7258175999000, weekdays: [0, 1, 2, 3, 4, 5, 6], count: -1, begin: '00:00:00', end: '23:59:59' };
+  const doorCodeOut = (c, doors) => ({ id: c.id, name: c.name, code: c.code, updatedAt: c.updatedAt,
+    doors: doors.map(p => ({ mac: p.mac, label: p.label, ok: !!(c.panels && c.panels[p.mac] && c.panels[p.mac].id != null), error: (c.panels && c.panels[p.mac] && c.panels[p.mac].error) || '' })) });
+  async function codeInUse(gym, code, exceptId) {
+    if ((gym.doorCodes || []).some(c => c.code === code && c.id !== exceptId)) return 'הקוד כבר קיים ברשימת קודי הכניסה';
+    const d = await database();
+    const m = await d.collection('gym_members').findOne({ gymId: gym._id, pin: code });
+    if (m) return `הקוד כבר משמש כקוד אישי של ${m.firstName || ''} ${m.lastName || ''}`.trim();
+    return '';
+  }
+  // Put one code on every door it's missing from (old panel records listed in `remove` are deleted first).
+  async function pushDoorCode(gym, c, remove) {
+    const panels = { ...(c.panels || {}) };
+    for (const p of (gym.panels || [])) {
+      try {
+        const conn = await panelConn(p.mac);
+        const old = remove && remove[p.mac];
+        if (old && old.id != null) { await deleteCred(conn, 'pin', old.id); delete panels[p.mac]; }
+        if (panels[p.mac] && panels[p.mac].id != null) continue;
+        const id = await createCred(conn, 'pin', c.code, DOOR_CODE_PREFIX + c.name, { ...PERMANENT, effective: Date.now() });
+        panels[p.mac] = { id, at: new Date() };
+      } catch (e) { panels[p.mac] = { id: null, error: e.message }; dbg(gym._id, 'door_code_error', { mac: p.mac, error: e.message }); }
+    }
+    return panels;
+  }
+  async function saveDoorCodes(gymId, list) { const d = await database(); await d.collection('gyms').updateOne({ _id: gymId }, { $set: { doorCodes: list } }); }
+  function readCode(b) {
+    const name = String(b.name || '').trim().slice(0, 30);
+    const code = String(b.code || '').replace(/\D/g, '');
+    if (!name) return { error: 'חסר שם לקוד (למשל: צוות, ניקיון)' };
+    if (code.length < 4 || code.length > 8) return { error: 'הקוד חייב להיות 4 עד 8 ספרות' };
+    return { name, code };
+  }
+
+  app.get('/api/gym/door-codes', gymAuth, async (req, res) => {
+    const doors = req.gym.panels || [];
+    res.json({ success: true, max: DOOR_CODES_MAX, codes: (req.gym.doorCodes || []).map(c => doorCodeOut(c, doors)) });
+  });
+  app.post('/api/gym/door-codes', gymAuth, async (req, res) => {
+    try {
+      const gym = req.gym, list = [...(gym.doorCodes || [])];
+      if (list.length >= DOOR_CODES_MAX) return res.status(400).json({ success: false, error: `אפשר עד ${DOOR_CODES_MAX} קודי כניסה` });
+      if (!(gym.panels || []).length) return res.status(400).json({ success: false, error: 'לא הוגדרו דלתות' });
+      const v = readCode(req.body); if (v.error) return res.status(400).json({ success: false, error: v.error });
+      const used = await codeInUse(gym, v.code); if (used) return res.status(409).json({ success: false, error: used });
+      const c = { id: crypto.randomBytes(6).toString('hex'), name: v.name, code: v.code, createdAt: new Date(), updatedAt: new Date() };
+      c.panels = await pushDoorCode(gym, c);
+      if (!Object.values(c.panels).some(x => x.id != null)) {
+        return res.status(502).json({ success: false, error: Object.values(c.panels)[0]?.error || 'הפנל לא עודכן' });
+      }
+      list.push(c); await saveDoorCodes(gym._id, list);
+      dbg(gym._id, 'door_code_create', { name: c.name });
+      res.json({ success: true, code: doorCodeOut(c, gym.panels) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.put('/api/gym/door-codes/:id', gymAuth, async (req, res) => {
+    try {
+      const gym = req.gym, list = [...(gym.doorCodes || [])];
+      const i = list.findIndex(c => c.id === req.params.id); if (i < 0) return res.status(404).json({ success: false, error: 'הקוד לא נמצא' });
+      const v = readCode(req.body); if (v.error) return res.status(400).json({ success: false, error: v.error });
+      const used = await codeInUse(gym, v.code, list[i].id); if (used) return res.status(409).json({ success: false, error: used });
+      const old = list[i];
+      const c = { ...old, name: v.name, code: v.code, updatedAt: new Date(), panels: {} };
+      c.panels = await pushDoorCode(gym, c, old.panels);   // delete the old record on each door, then create the new one
+      list[i] = c; await saveDoorCodes(gym._id, list);
+      dbg(gym._id, 'door_code_update', { name: c.name });
+      res.json({ success: true, code: doorCodeOut(c, gym.panels || []) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/gym/door-codes/:id/sync', gymAuth, async (req, res) => {
+    try {
+      const gym = req.gym, list = [...(gym.doorCodes || [])];
+      const i = list.findIndex(c => c.id === req.params.id); if (i < 0) return res.status(404).json({ success: false, error: 'הקוד לא נמצא' });
+      list[i] = { ...list[i], panels: await pushDoorCode(gym, list[i]) };
+      await saveDoorCodes(gym._id, list);
+      res.json({ success: true, code: doorCodeOut(list[i], gym.panels || []) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.delete('/api/gym/door-codes/:id', gymAuth, async (req, res) => {
+    try {
+      const gym = req.gym, list = [...(gym.doorCodes || [])];
+      const i = list.findIndex(c => c.id === req.params.id); if (i < 0) return res.status(404).json({ success: false, error: 'הקוד לא נמצא' });
+      const c = list[i], left = {};
+      for (const [mac, info] of Object.entries(c.panels || {})) {
+        if (!info || info.id == null) continue;
+        try { await deleteCred(await panelConn(mac), 'pin', info.id); } catch (e) { left[mac] = { ...info, error: e.message }; }
+      }
+      if (Object.keys(left).length) {   // keep it listed so the gym can try again — the code still opens that door
+        list[i] = { ...c, panels: left }; await saveDoorCodes(gym._id, list);
+        return res.status(502).json({ success: false, error: 'הקוד לא נמחק מחלק מהדלתות: ' + Object.values(left)[0].error });
+      }
+      list.splice(i, 1); await saveDoorCodes(gym._id, list);
+      dbg(gym._id, 'door_code_delete', { name: c.name });
+      res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 

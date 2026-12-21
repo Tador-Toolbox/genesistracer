@@ -275,6 +275,7 @@ async function viewDashboard() {
     $('#syncBtn') && $('#syncBtn').addEventListener('click', () => syncEntries($('#syncBtn')));
     $('#guestBtn') && $('#guestBtn').addEventListener('click', guestFlow);
     $('#doorCheck') && $('#doorCheck').addEventListener('click', checkDoors);
+    loadDoorCodes();
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openDoor(b.dataset.open, b.dataset.label)));
   });
   const today = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -294,8 +295,57 @@ async function viewDashboard() {
         ${insideCard}
         <section class="card"><h2 style="margin-bottom:8px">פגי תוקף השבוע</h2>${exp}${c.expiring > j.expiring.length ? `<a href="#members" style="font-size:14px;text-decoration:underline">כל ${c.expiring} המנויים</a>` : ''}</section>
         <section class="card"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="doorCheck">בדיקת חיבור</button></div>${doors}</section>
+        <section class="card" id="doorCodesCard"><div class="sec-head"><h2>קודי כניסה לקודן</h2></div><div class="small">טוען…</div></section>
       </div>
     </div>`;
+}
+// ---------- 🔢 fixed door codes: up to 5 codes typed on the door keypad, created on every door ----------
+let DOOR_CODES = { codes: [], max: 5 };
+async function loadDoorCodes() {
+  const host = $('#doorCodesCard'); if (!host) return;
+  try { DOOR_CODES = await api('/api/gym/door-codes'); } catch (e) { host.innerHTML = `<h2>קודי כניסה לקודן</h2><div class="small">${esc(e.message)}</div>`; return; }
+  const list = DOOR_CODES.codes || [], full = list.length >= (DOOR_CODES.max || 5);
+  const row = (c) => {
+    const bad = c.doors.filter(d => !d.ok);
+    const st = !bad.length ? `<span style="color:#0B5C3B;font-weight:600">✓ בכל הדלתות</span>`
+      : `<span style="color:#9A3412;font-weight:600">לא עודכן ב: ${esc(bad.map(d => d.label).join(', '))}</span> <button class="btn" data-dcsync="${esc(c.id)}" style="padding:2px 10px">נסו שוב</button>`;
+    return `<div class="list-row"><div><div class="name">${esc(c.name)} · <span dir="ltr" style="font-family:monospace;font-size:16px;letter-spacing:2px">${esc(c.code)}</span></div><div class="small">${st}</div></div>
+      <span style="display:flex;gap:6px"><button class="btn" data-dcedit="${esc(c.id)}">שינוי</button><button class="btn" data-dcdel="${esc(c.id)}">מחיקה</button></span></div>`;
+  };
+  host.innerHTML = `<div class="sec-head"><h2>קודי כניסה לקודן</h2><button class="btn" id="dcNew" ${full ? 'disabled title="אפשר עד 5 קודים"' : ''}>קוד חדש</button></div>
+    ${list.length ? list.map(row).join('') : '<div class="empty">אין קודי כניסה קבועים.</div>'}
+    <p class="small" style="margin:10px 0 0">קוד קבוע לכל הדלתות, מקלידים אותו בקודן של הדלת. עד ${DOOR_CODES.max || 5} קודים (${list.length}/${DOOR_CODES.max || 5}).</p>`;
+  $('#dcNew') && $('#dcNew').addEventListener('click', () => doorCodeForm());
+  host.querySelectorAll('[data-dcedit]').forEach(b => b.addEventListener('click', () => doorCodeForm(list.find(c => c.id === b.dataset.dcedit))));
+  host.querySelectorAll('[data-dcdel]').forEach(b => b.addEventListener('click', async () => {
+    const c = list.find(x => x.id === b.dataset.dcdel);
+    if (!await confirmBox(`למחוק את הקוד "${c.name}" (${c.code})? הוא יפסיק לפתוח את הדלתות.`, 'מחיקת קוד', true)) return;
+    try { await withBusy('מוחק את הקוד מהדלתות', () => api('/api/gym/door-codes/' + c.id, { method: 'DELETE' }), PANEL_STEPS); toast('הקוד נמחק'); } catch (e) { toast(e.message); }
+    loadDoorCodes();
+  }));
+  host.querySelectorAll('[data-dcsync]').forEach(b => b.addEventListener('click', async () => {
+    try { await withBusy('מעדכן את הדלתות', () => api('/api/gym/door-codes/' + b.dataset.dcsync + '/sync', { method: 'POST' }), PANEL_STEPS); } catch (e) { toast(e.message); }
+    loadDoorCodes();
+  }));
+}
+function doorCodeForm(c) {
+  openModal(`<h2>${c ? 'שינוי קוד כניסה' : 'קוד כניסה חדש'}</h2>
+    <label class="f">שם<input class="in" id="dcName" maxlength="30" placeholder="למשל: צוות, ניקיון" value="${esc(c ? c.name : '')}"></label>
+    <label class="f">קוד (4–8 ספרות)<input class="in" id="dcCode" inputmode="numeric" dir="ltr" maxlength="8" placeholder="2580" value="${esc(c ? c.code : '')}"></label>
+    <p class="small" style="margin:0">הקוד יעודכן בכל הדלתות${c ? ', והקוד הקודם יפסיק לעבוד' : ''}.</p>
+    <div class="acts"><button class="btn" data-close>ביטול</button><button class="btn primary" id="dcOk">${c ? 'שמירה' : 'יצירת קוד'}</button></div>`,
+  (bg, close) => {
+    bg.querySelector('#dcOk').addEventListener('click', async () => {
+      const body = { name: bg.querySelector('#dcName').value, code: bg.querySelector('#dcCode').value };
+      try {
+        const r = await withBusy(c ? 'מעדכן את הקוד בדלתות' : 'יוצר את הקוד בדלתות', () => api('/api/gym/door-codes' + (c ? '/' + c.id : ''), { method: c ? 'PUT' : 'POST', body }), PANEL_STEPS);
+        close();
+        const bad = (r.code && r.code.doors || []).filter(d => !d.ok);
+        toast(bad.length ? `נשמר, אבל לא עודכן ב: ${bad.map(d => d.label).join(', ')}` : (c ? 'הקוד עודכן בכל הדלתות' : 'הקוד נוצר בכל הדלתות'));
+        loadDoorCodes();
+      } catch (e) { toast(e.message); }
+    });
+  });
 }
 async function openDoor(mac, label) {
   try {
