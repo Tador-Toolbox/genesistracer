@@ -1817,7 +1817,7 @@
           <thead><tr style="color:var(--text-dim,#888);font-size:13px"><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שם</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">טלפון לכניסה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">סיסמה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">דלתות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">מנויים</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">כניסה אחרונה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)"></th></tr></thead>
           <tbody>${j.gyms.map((g, i) => `<tr style="${g.disabled ? 'opacity:.55' : ''}">
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);font-weight:600">${gymEsc(g.name)}${g.disabled ? ' <span style="font-size:12px;color:#b00020">(מושבת)</span>' : ''}</td>
-            <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)" dir="ltr">${gymEsc(g.loginPhone)}</td>
+            <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap"><span dir="ltr">${gymEsc(g.loginPhone)}</span> <button onclick="v2GymPhone(${i})" title="שינוי הטלפון לכניסה" style="padding:2px 7px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-size:12px;color:inherit">✏️</button></td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)" dir="ltr">${gymEsc(g.plainPassword)}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.panels.map(p => `${gymEsc(p.label)} <span dir="ltr" style="font-size:12px;color:var(--text-dim,#888)">${gymEsc(p.mac)}</span> <button onclick="v2GymDir(${i}, '${gymEsc(p.mac)}')" title="החלפת כיוון הדלת" style="padding:1px 8px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:10px;cursor:pointer;font-family:inherit;font-size:11px;color:inherit">${p.direction === 'out' ? '⬅ יציאה' : '➡ כניסה'}</button>${p.nexhome ? ' <span style="font-size:12px;color:#0B5C3B;font-weight:600">☁️ NexHome ✓</span>' : ''}`).join('<br>') || '-'}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.members}</td>
@@ -2208,6 +2208,17 @@
       const now = panels.find(p => p.mac === mac).direction;
       if (!confirm(now === 'out' ? 'להגדיר את הדלת כדלת יציאה? כל מי שסורק בה ייחשב כמי שיצא. הפנים של המנויים יישלחו גם אליה.' : 'להחזיר את הדלת לדלת כניסה?')) return;
       try { await gymPost('/api/manager/gyms/update', { id: g.id, panels }); v2LoadGyms(); } catch (e) { alert(e.message); }
+    }
+    // ✏️ change a gym's login phone — the password stays; whoever is logged in to the gym portal is logged out
+    async function v2GymPhone(i) {
+      const g = window._gyms[i];
+      const v = prompt('טלפון חדש לכניסה לפורטל של ' + g.name + ':', g.loginPhone || ''); if (v == null) return;
+      const phone = v.replace(/[^0-9]/g, '');
+      if (phone.length < 9) return alert('מספר טלפון לא תקין');
+      if (phone === g.loginPhone) return;
+      if (!confirm('לשנות את הטלפון לכניסה מ-' + g.loginPhone + ' ל-' + phone + '?\nהסיסמה נשארת אותו דבר, ומי שמחובר כרגע לפורטל ינותק.')) return;
+      try { await gymPost('/api/manager/gyms/update', { id: g.id, loginPhone: phone }); alert('✓ הטלפון לכניסה עודכן ל-' + phone); v2LoadGyms(); }
+      catch (e) { alert('❌ ' + e.message); }
     }
     async function v2GymAddDoor(i) {
       const g = window._gyms[i];

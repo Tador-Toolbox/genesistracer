@@ -1232,11 +1232,21 @@ module.exports = function registerGym(app, deps) {
           .filter(p => /^[0-9A-F]{12}$/.test(p.mac))
           .map(p => (flag[p.mac] ? { ...p, nexhome: flag[p.mac] } : p));
       }
+      // ✏️ change the login phone (manager): must be valid + not used by another gym; logs everyone out
+      let phoneChanged = false;
+      if (req.body.loginPhone !== undefined) {
+        const loginPhone = cleanPhone(req.body.loginPhone);
+        if (loginPhone.length < 9) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין' });
+        const other = await d.collection('gyms').findOne({ loginPhone, _id: { $ne: id } });
+        if (other) return res.status(409).json({ success: false, error: 'הטלפון כבר משמש חדר כושר אחר: ' + (other.name || '') });
+        const cur = await d.collection('gyms').findOne({ _id: id }, { projection: { loginPhone: 1 } });
+        if (!cur || cur.loginPhone !== loginPhone) { set.loginPhone = loginPhone; phoneChanged = true; }
+      }
       let password;
       if (req.body.resetPassword) { password = genPassword(); set.password = bcrypt.hashSync(password, 10); set.plainPassword = password; }
       const before = await d.collection('gyms').findOne({ _id: id });
       await d.collection('gyms').updateOne({ _id: id }, { $set: set });
-      if (req.body.resetPassword || set.disabled) await d.collection('gym_sessions').deleteMany({ gymId: id });
+      if (req.body.resetPassword || set.disabled || phoneChanged) await d.collection('gym_sessions').deleteMany({ gymId: id });
       // A door that just became an exit door doesn't have the members' faces yet.
       if (set.panels) {
         const wasOut = new Set(((before && before.panels) || []).filter(p => p.direction === 'out').map(p => p.mac));
