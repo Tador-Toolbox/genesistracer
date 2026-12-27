@@ -215,7 +215,10 @@
       net_err:m=>'שגיאת רשת: '+m, saved_sent_lbl:'נשלח ', saved_saved_lbl:'נשמר ',
       pull_missing_mac:'חסר MAC', pull_confirm:'להחליף את הרשימה הנוכחית ברשימה מהפנל?',
       pull_loading:'מושך רשימה מהפנל… (עשוי לקחת כמה שניות)', pull_err:'שגיאה בקריאה מהפנל',
-      pull_ok:n=>'✓ נמשכו '+n+' מהפנל — השלם טלפונים ושמור', locale:'he-IL'
+      pull_ok:n=>'✓ נמשכו '+n+' מהפנל — השלם טלפונים ושמור', locale:'he-IL',
+      meta_draft:'📝 טופס:', meta_draft_unassigned:'עוד לא שויך לפנל',
+      draft_note:'הטופס נשמר כטיוטה, עדיין בלי פנל. אחרי שהוא ישויך לפנל של הבניין, אותו קישור ממשיך לעבוד והרשימה עוברת לאישור המנהל.',
+      draft_sent_ok:'✓ נשלח. המנהל יאשר את הרשימה אחרי שהטופס ישויך לפנל של הבניין.'
     },
     en: {
       h_title:'Residents list', h_sub:'Enter residents for the panel and submit for approval',
@@ -249,7 +252,10 @@
       net_err:m=>'Network error: '+m, saved_sent_lbl:'Sent ', saved_saved_lbl:'Saved ',
       pull_missing_mac:'Missing MAC', pull_confirm:'Replace the current list with the list from the panel?',
       pull_loading:'Pulling list from the panel… (may take a few seconds)', pull_err:'Error reading from the panel',
-      pull_ok:n=>'✓ Pulled '+n+' from the panel — fill in phones and save', locale:'en-GB'
+      pull_ok:n=>'✓ Pulled '+n+' from the panel — fill in phones and save', locale:'en-GB',
+      meta_draft:'📝 Form:', meta_draft_unassigned:'not linked to a panel yet',
+      draft_note:'This form is saved as a draft, without a panel yet. Once it is linked to the building panel, the same link keeps working and the list goes to the manager for approval.',
+      draft_sent_ok:'✓ Sent. The manager will approve the list once the form is linked to the building panel.'
     }
   };
   let LANG = 'he';
@@ -264,6 +270,8 @@
   const ADDR  = (qs.get('addr')  || ctx.addr  || '').trim();
   let CODE = (qs.get('code') || '').trim().toUpperCase();              // committee link code
   let MODE = (MAC && PHONE) ? 'installer' : (CODE ? 'committee' : 'gate');
+  const BY = (qs.get('by') || '').trim();                            // label for who edits a draft form (installer phone / manager)
+  let IS_DRAFT = false, DRAFT_NAME = '';                              // a form not linked to a panel yet
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -272,6 +280,8 @@
     if (!meta) return;
     if (MODE === 'installer') {
       meta.innerHTML = d.meta_panel + ' <b>' + esc(MAC || '—') + '</b> ' + (ADDR ? '<span>· ' + esc(ADDR) + '</span>' : '');
+    } else if (IS_DRAFT) {
+      meta.innerHTML = d.meta_draft + ' <b>' + esc(DRAFT_NAME || '—') + '</b> <span>· ' + esc(d.meta_draft_unassigned) + '</span>';
     } else {
       meta.textContent = d.meta_committee;
     }
@@ -295,6 +305,7 @@
     document.querySelectorAll('#rows .f-phone').forEach(i=>i.placeholder=d.ph_phone);
     document.querySelectorAll('#rows .xbtn').forEach(b=>b.title=d.del_title);
     updateMeta();
+    applyDraftUI();
     setStatus(curStatus);
     updateCounts();
   }
@@ -302,7 +313,13 @@
 
   function showMain(){ document.getElementById('main').style.display=''; document.getElementById('gate').style.display='none'; updateMeta(); }
   function showGate(err){ document.getElementById('main').style.display='none'; document.getElementById('gate').style.display='block'; if (err) document.getElementById('gateMsg').textContent = err; }
-  function adaptCommitteeUI(){ const pb=document.getElementById('pullBtn'); if (pb) pb.style.display='none'; }
+  function adaptCommitteeUI(){ const pb=document.getElementById('pullBtn'); if (pb) pb.style.display='none'; applyDraftUI(); }
+  // Draft form (no panel yet): no connection check, note explains the form waits for a panel.
+  function applyDraftUI(){
+    if (!IS_DRAFT) return;
+    const cb=document.querySelector('.connbox'); if (cb) cb.style.display='none';
+    const n=document.querySelector('[data-i18n=list_note]'); if (n) n.textContent = tr().draft_note;
+  }
   async function submitGate(){
     const c = document.getElementById('gateCode').value.trim().toUpperCase();
     if (!c){ document.getElementById('gateMsg').textContent=tr().g_need_code; return; }
@@ -484,7 +501,7 @@
     try{
       const groupNameBy = ((document.querySelector('input[name=grpby]:checked')||{}).value) || 'apartment';
       const endpoint = (MODE==='committee') ? '/api/residents/by-code/save' : '/api/installer/residents/save';
-      const payload  = (MODE==='committee') ? { code:CODE, residents, submit, groupNameBy, groupNames, buildingAddress, entryCode } : { phoneNumber:PHONE, mac:MAC, residents, submit, groupNameBy, groupNames, buildingAddress, entryCode };
+      const payload  = (MODE==='committee') ? { code:CODE, by:BY, residents, submit, groupNameBy, groupNames, buildingAddress, entryCode } : { phoneNumber:PHONE, mac:MAC, residents, submit, groupNameBy, groupNames, buildingAddress, entryCode };
       const res = await fetch(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(payload)
@@ -494,7 +511,7 @@
       else { ok = true;
         render(dd.residents); setStatus(dd.status);
         try { document.getElementById('savedLbl').textContent = (submit ? d.saved_sent_lbl : d.saved_saved_lbl) + new Date().toLocaleTimeString(d.locale,{hour:'2-digit',minute:'2-digit'}); } catch(e){}
-        msg(submit ? d.sent_ok : d.saved_ok, true);
+        msg(submit ? (IS_DRAFT ? d.draft_sent_ok : d.sent_ok) : d.saved_ok, true);
       }
     }catch(e){ msg(d.net_err(e.message), false); ok = false; }
     finally{ btns.forEach(b=>b.disabled=false); }
@@ -511,7 +528,7 @@
   async function loadByCode(){
     try{
       const d = await fetch('/api/residents/by-code?code='+encodeURIComponent(CODE)).then(r=>r.json());
-      if (d.success){ GROUP_NAMES = d.groupNames || {}; SIGNUPS = d.signups || []; document.getElementById('bAddr').value = d.buildingAddress || ''; document.getElementById('eCode').value = d.entryCode || ''; render(d.residents); renderSignups(); setStatus(d.status); setGroupBy(d.groupNameBy); return true; }
+      if (d.success){ IS_DRAFT = !!d.draft; DRAFT_NAME = d.draftName || ''; GROUP_NAMES = d.groupNames || {}; SIGNUPS = d.signups || []; document.getElementById('bAddr').value = d.buildingAddress || ''; document.getElementById('eCode').value = d.entryCode || ''; render(d.residents); renderSignups(); setStatus(d.status); setGroupBy(d.groupNameBy); updateMeta(); applyDraftUI(); return true; }
       return false;
     }catch(e){ return false; }
   }

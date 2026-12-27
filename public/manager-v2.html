@@ -1049,6 +1049,31 @@
         </div>
       </div>
 
+      <!-- Draft resident forms (no panel yet) -->
+      <div class="card" data-screen="residents">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+          <h2 style="margin:0;">📝 טפסי דיירים בלי פנל</h2>
+          <div style="display:flex;gap:8px;">
+            <button onclick="v2DraftNew()" style="padding:6px 12px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">➕ טופס חדש</button>
+            <button onclick="v2LoadDrafts()" style="padding:6px 12px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">רענן</button>
+          </div>
+        </div>
+        <p style="font-size:12px;color:var(--text-dim);margin-bottom:14px;">טופס דיירים שנבנה לפני שהבניין קיים במערכת. הוועד יכול למלא אותו בקישור שלו. קישור ההרשמה לדיירים נפתח רק אחרי השיוך. "🏢 שייך לפנל" מעביר את הרשימה לפנל, ואותו קישור לוועד ממשיך לעבוד.</p>
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <thead><tr style="background:var(--bg-card);">
+              <th style="padding:8px;text-align:right;border-bottom:2px solid var(--border);">טופס</th>
+              <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">נוצר ע״י</th>
+              <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">דיירים</th>
+              <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">דירות</th>
+              <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">מצב</th>
+              <th style="padding:8px;text-align:center;border-bottom:2px solid var(--border);">פעולות</th>
+            </tr></thead>
+            <tbody id="residentDraftsBody"><tr><td colspan="6" style="text-align:center;padding:18px;color:var(--text-dim);">טוען...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Resident lists already uploaded to the panel (approved) -->
       <div class="card" data-screen="residents">
         <h2 style="margin:0 0 6px;">✅ רשימות שהועלו לפנל</h2>
@@ -4963,6 +4988,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:18px;color:#ef4444;">שגיאה בטעינה</td></tr>';
       }
       v2LoadSwaps();
+      v2LoadDrafts();
     }
 
     // Clear "what changed" block for a resident update: type badge, then one line of leaving residents
@@ -5161,7 +5187,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         ov.innerHTML = '<div id="resViewBox" style="background:#fff;color:#111;border-radius:14px;padding:20px;max-width:560px;width:94%;max-height:86vh;overflow:auto;"></div>';
         document.body.appendChild(ov);
       }
-      const evName = { save: 'נשמר (טיוטה)', submit: 'נשלח למנהל', uploaded: 'הועלה לפנל', upload_failed: 'העלאה נכשלה', approved: 'אושר', rejected: 'נדחה' };
+      const evName = { from_draft: 'הועבר מטופס בלי פנל', save: 'נשמר (טיוטה)', submit: 'נשלח למנהל', uploaded: 'הועלה לפנל', upload_failed: 'העלאה נכשלה', approved: 'אושר', rejected: 'נדחה' };
       const hist = (s.history || []).slice().reverse();
       const histHtml = hist.length ? ('<div style="font-weight:800;margin:16px 0 6px;">היסטוריה</div>' +
         '<table style="width:100%;border-collapse:collapse;font-size:12.5px;"><tbody>' +
@@ -5187,6 +5213,139 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         <table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#f6f7f9;"><th style="padding:6px 8px;">SIP</th><th style="padding:6px 8px;text-align:right;">שם</th><th style="padding:6px 8px;">דירה</th><th style="padding:6px 8px;text-align:right;">טלפון</th><th style="padding:6px 8px;">🏷️ תג</th></tr></thead><tbody>${rows || '<tr><td colspan="5" style="padding:12px;text-align:center;color:#888;">ריק</td></tr>'}</tbody></table>
         ${histHtml}`;
       ov.style.display = 'flex';
+    }
+
+    // ── 📝 Draft resident forms (no panel yet) ──
+    async function v2DraftApi(path, extra) {
+      if (!window.__mgr) { alert('יש להתחבר מחדש'); return null; }
+      try {
+        return await fetch('/api/manager/resident-drafts/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ username: window.__mgr.username, password: window.__mgr.password }, extra || {})) }).then(r => r.json());
+      } catch (e) { return { success: false, error: 'שגיאת תקשורת' }; }
+    }
+    async function v2LoadDrafts() {
+      const body = document.getElementById('residentDraftsBody'); if (!body || !window.__mgr) return;
+      const d = await v2DraftApi('list');
+      if (!d || !d.success) { body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:18px;color:#ef4444;">שגיאה בטעינה</td></tr>'; return; }
+      window.__drafts = {}; (d.drafts || []).forEach(x => { window.__drafts[x.id] = x; });
+      const btn = (label, onclick, bg, color) => `<button onclick="${onclick}" style="padding:4px 10px;margin:2px;background:${bg};color:${color};border:none;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:700;">${label}</button>`;
+      const fmt = t => { try { return new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      const rows = (d.drafts || []).map(x => {
+        const id = v2SecEsc(x.id);
+        const who = x.createdBy === 'manager' ? 'המנהל' : (v2SecEsc(x.createdByName || '') + `<div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(x.createdBy)}</div>`);
+        let st;
+        if (x.assignedMac) st = `<span style="color:#2e7d32;font-weight:700;">✅ שויך לפנל</span><div style="font-size:11px;font-family:monospace;">${v2SecEsc(x.assignedMac)}</div><div style="font-size:11px;color:var(--text-dim);">${fmt(x.assignedAt)}</div>`;
+        else if (x.status === 'pending') st = `<span style="color:#9a6b00;font-weight:700;">📤 נשלח — ממתין לשיוך לפנל</span>`;
+        else if (x.residentsCount) st = `<span style="color:#64717e;font-weight:700;">📝 טיוטה</span>`;
+        else st = `<span style="color:#64748b;font-weight:700;">ריק — עוד לא מילאו</span>`;
+        if (!x.assignedMac && x.lastSavedAt) st += `<div style="font-size:11px;color:var(--text-dim);">נשמר ע״י ${x.lastSavedBy === 'committee' ? 'הוועד' : (x.lastSavedBy === 'manager' ? 'המנהל' : v2SecEsc(x.lastSavedBy))} · ${fmt(x.lastSavedAt)}</div>`;
+        const acts = x.assignedMac
+          ? btn('📄 שכפל כתבנית', `v2DraftDup('${id}')`, '#eef1f4', '#111') + btn('🗑', `v2DraftDelete('${id}')`, '#fee2e2', '#b91c1c')
+          : btn('✏️ פתח', `v2DraftOpen('${id}')`, '#eef1f4', '#111')
+            + btn('🔗 קישור לוועד', `v2DraftLink('${id}')`, '#64748b', '#fff')
+            + btn('🏢 שייך לפנל', `v2DraftAssign('${id}')`, '#2563eb', '#fff')
+            + btn('📄 שכפל', `v2DraftDup('${id}')`, '#eef1f4', '#111')
+            + btn('✎ שם', `v2DraftRename('${id}')`, '#eef1f4', '#111')
+            + btn('🗑', `v2DraftDelete('${id}')`, '#fee2e2', '#b91c1c');
+        return `<tr>
+          <td style="padding:8px;"><b>${v2SecEsc(x.name)}</b>${x.buildingAddress ? `<div style="font-size:11px;color:var(--text-dim);">📍 ${v2SecEsc(x.buildingAddress)}</div>` : ''}</td>
+          <td style="padding:8px;text-align:center;">${who}</td>
+          <td style="padding:8px;text-align:center;font-weight:700;">${x.residentsCount}</td>
+          <td style="padding:8px;text-align:center;font-weight:700;color:var(--accent);">${x.apartmentsCount}</td>
+          <td style="padding:8px;text-align:center;">${st}</td>
+          <td style="padding:8px;text-align:center;white-space:nowrap;">${acts}</td></tr>`;
+      });
+      body.innerHTML = rows.join('') || '<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--text-dim);">אין טפסים בלי פנל. "➕ טופס חדש" כדי להתחיל.</td></tr>';
+    }
+    async function v2DraftNew() {
+      const name = window.prompt('שם הטופס (לדוגמה: הרצל 12, פתח תקווה):');
+      if (name == null) return;
+      const d = await v2DraftApi('create', { name: name.trim() });
+      if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      await v2LoadDrafts();
+      v2DraftOpen(d.draft.id);
+    }
+    function v2DraftUrl(code) { return location.origin + '/residenter.html#code=' + encodeURIComponent(code); }
+    function v2DraftOpen(id) {
+      const x = (window.__drafts || {})[id]; if (!x || !x.code) return;
+      window.open(v2DraftUrl(x.code) + '&by=manager', '_blank');
+    }
+    function v2DraftLink(id) {
+      const x = (window.__drafts || {})[id]; if (!x || !x.code) return;
+      window.prompt('קישור לוועד למילוי הטופס (הקוד: ' + x.code + '). אחרי השיוך לפנל, אותו קישור ממשיך לעבוד:', v2DraftUrl(x.code));
+    }
+    async function v2DraftRename(id) {
+      const x = (window.__drafts || {})[id]; if (!x) return;
+      const name = window.prompt('שם חדש לטופס:', x.name || ''); if (name == null || !name.trim()) return;
+      const d = await v2DraftApi('rename', { id, name: name.trim() });
+      if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      v2LoadDrafts();
+    }
+    async function v2DraftDup(id) {
+      const x = (window.__drafts || {})[id]; if (!x) return;
+      const name = window.prompt('שם לעותק החדש:', (x.name || 'טופס') + ' (עותק)'); if (name == null) return;
+      const d = await v2DraftApi('duplicate', { id, name: name.trim() });
+      if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      v2LoadDrafts();
+    }
+    async function v2DraftDelete(id) {
+      const x = (window.__drafts || {})[id]; if (!x) return;
+      const msg = x.assignedMac
+        ? 'למחוק את הרשומה של "' + x.name + '"? הרשימה שכבר עברה לפנל ' + x.assignedMac + ' לא תימחק.'
+        : 'למחוק את הטופס "' + x.name + '" עם ' + x.residentsCount + ' דיירים? קישור הוועד שלו יפסיק לעבוד.';
+      if (!confirm(msg)) return;
+      const d = await v2DraftApi('delete', { id });
+      if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      v2LoadDrafts();
+    }
+    // 🏢 Assign: pick a panel (search like the resident-form picker) or type a MAC.
+    function v2DraftAssign(id) {
+      const x = (window.__drafts || {})[id]; if (!x) return;
+      window.__draftAssignId = id;
+      let ov = document.getElementById('v2DraftPick'); if (ov) ov.remove();
+      ov = document.createElement('div'); ov.id = 'v2DraftPick';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+      ov.onclick = e => { if (e.target === ov) ov.remove(); };
+      ov.innerHTML = `<div style="background:#ffffff;color:#111111;border-radius:12px;width:min(640px,100%);max-height:85vh;display:flex;flex-direction:column;padding:16px;gap:10px;direction:rtl;">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:17px;">🏢 שיוך "${v2SecEsc(x.name)}" לפנל</b>
+            <button onclick="document.getElementById('v2DraftPick').remove()" style="border:none;background:none;font-size:20px;cursor:pointer;">✕</button></div>
+          <input id="v2DpQ" placeholder="חפש לפי MAC / כתובת / מתקין / חשבון VoIPBell, או הקלד MAC מלא" autocomplete="off"
+            style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:14px;">
+          <div style="font-size:12px;color:#6b7280;">הרשימה (${x.residentsCount} דיירים) תעבור לפנל שתבחר. פנל שכבר יש לו רשימת דיירים לא יידרס.</div>
+          <div id="v2DpList" style="overflow:auto;flex:1;border-top:1px solid #e2e8f0;"></div></div>`;
+      document.body.appendChild(ov);
+      document.getElementById('v2DpQ').oninput = v2DraftAssignRender;
+      v2DraftAssignRender();
+      document.getElementById('v2DpQ').focus();
+    }
+    function v2DraftAssignRender() {
+      const box = document.getElementById('v2DpList'); if (!box) return;
+      const raw = (document.getElementById('v2DpQ').value || '').trim();
+      const q = raw.toLowerCase(), qm = normMac(raw);
+      const res = window.__residents || {};
+      const rows = v2FormPickerPanels().filter(p => !q || [p.mac, p.addr, p.who, p.phone, p.acct, p.notes].join(' ').toLowerCase().includes(q) || (qm.length >= 4 && p.mac.includes(qm)));
+      const typed = /^[0-9A-F]{12}$/.test(qm) && !rows.some(p => p.mac === qm);
+      const item = (p) => {
+        const hasList = Object.values(res).some(s => normMac(s.mac || '') === p.mac && ((s.residents || []).length || ['pending', 'approved'].includes(s.status)));
+        return `<div onclick="${hasList ? '' : `v2DraftAssignGo('${p.mac}')`}" style="padding:9px 6px;border-bottom:1px solid #eef2f6;cursor:${hasList ? 'not-allowed' : 'pointer'};opacity:${hasList ? '.5' : '1'};display:flex;justify-content:space-between;gap:8px;" ${hasList ? '' : `onmouseover="this.style.background='rgba(37,99,235,.08)'" onmouseout="this.style.background=''"`}>
+          <div><b style="font-family:monospace;">${p.mac}</b>${p.addr ? ` · ${v2SecEsc(p.addr)}` : ''}
+            <div style="font-size:11px;color:#6b7280;">${v2SecEsc(p.who || '')}${p.acct ? ' · 📞 ' + v2SecEsc(p.acct) : ''}</div></div>
+          <div style="font-size:12px;color:#6b7280;white-space:nowrap;">${hasList ? 'כבר יש רשימה' : ''}</div></div>`;
+      };
+      box.innerHTML = (typed ? item({ mac: qm, phone: '', who: 'MAC שהוקלד (לא נמצא אצל אף מתקין)' }) : '')
+        + (rows.slice(0, 200).map(item).join('') || (typed ? '' : '<div style="padding:16px;text-align:center;color:#6b7280;">לא נמצא פנל</div>'));
+    }
+    async function v2DraftAssignGo(mac) {
+      const id = window.__draftAssignId, x = (window.__drafts || {})[id]; if (!x) return;
+      const known = v2FormPickerPanels().find(p => p.mac === mac);
+      const where = known ? (known.addr || known.who || '') : '';
+      if (!confirm('לשייך את "' + x.name + '" לפנל ' + mac + (where ? ' (' + where + ')' : '') + '?' + (known ? '' : '\n\n⚠️ ה-MAC הזה לא נמצא אצל אף מתקין.'))) return;
+      const d = await v2DraftApi('assign', { id, mac });
+      if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      const ov = document.getElementById('v2DraftPick'); if (ov) ov.remove();
+      alert('✅ הטופס שויך לפנל ' + d.mac + '.\nהרשימה מופיעה עכשיו ב"רשימות דיירים"' + (d.status === 'pending' ? ' וממתינה לאישור.' : ' כטיוטה.')
+        + '\nקישור הוועד ממשיך לעבוד: ' + v2DraftUrl(d.code) + (d.replacedCode ? '\n(הקוד הקודם של הפנל, ' + d.replacedCode + ', הוחלף.)' : ''));
+      v2LoadResidents();
     }
     function v2ResidentLinkByMac() {
       const mac = window.prompt('הזן כתובת MAC של הפנל ליצירת קישור לוועד:');

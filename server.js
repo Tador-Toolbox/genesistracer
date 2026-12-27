@@ -2161,7 +2161,14 @@ app.get('/api/installer/my-committees', async (req, res) => {
 app.get('/api/residents/by-code', async (req, res) => {
   try {
     const doc = await db.getPanelResidentsByCode(req.query.code);
-    if (!doc) return res.status(404).json({ success: false, error: 'קוד שגוי' });
+    if (!doc) {
+      // A draft form (not linked to a panel yet) — same page, no panel actions, no resident signups.
+      const dr = await db.getResidentDraftByCode(req.query.code);
+      if (!dr) return res.status(404).json({ success: false, error: 'קוד שגוי' });
+      return res.json({ success: true, draft: true, draftName: dr.name || '', residents: dr.residents || [], status: dr.status || 'draft',
+        groupNameBy: dr.groupNameBy || 'apartment', buildingAddress: dr.buildingAddress || '', groupNames: dr.groupNames || {},
+        entryCode: dr.entryCode || '', signups: [] });
+    }
     res.json({ success: true, residents: doc.residents || [], status: doc.status || 'draft', groupNameBy: doc.groupNameBy || 'apartment',
       buildingAddress: doc.buildingAddress || '', groupNames: doc.groupNames || {}, entryCode: doc.entryCode || '',
       signups: (doc.signups || []).filter(x => x.status === 'pending') });
@@ -2172,7 +2179,18 @@ app.get('/api/residents/by-code', async (req, res) => {
 app.post('/api/residents/by-code/save', async (req, res) => {
   try {
     const doc = await db.getPanelResidentsByCode(req.body.code);
-    if (!doc) return res.status(404).json({ success: false, error: 'קוד שגוי' });
+    if (!doc) {
+      const dr = await db.getResidentDraftByCode(req.body.code);
+      if (!dr) return res.status(404).json({ success: false, error: 'קוד שגוי' });
+      const residents = prSanitizeResidents(req.body.residents);
+      const status = req.body.submit ? 'pending' : 'draft';
+      // Label only (the code is the auth): the installer who created it / the manager, else the committee.
+      const by = String(req.body.by || '');
+      const savedBy = (by && (by === dr.createdBy || by === 'manager')) ? by : 'committee';
+      const saved = await db.saveResidentDraft(dr._id, residents, status, { groupNameBy: req.body.groupNameBy, savedBy, ...prSanitizeListExtras(req.body) });
+      try { await logActivity({ phoneNumber: savedBy, action: req.body.submit ? 'residents_draft_submit' : 'residents_draft_save', mac: null, details: { draftId: String(dr._id), count: residents.length }, success: true }); } catch (e) {}
+      return res.json({ success: true, draft: true, residents: saved.residents, status: saved.status });
+    }
     const residents = prSanitizeResidents(req.body.residents);
     const status = req.body.submit ? 'pending' : 'draft';
     const saved = await db.savePanelResidents(doc.mac, undefined, residents, status, { groupNameBy: req.body.groupNameBy, savedBy: 'committee', ...prSanitizeListExtras(req.body) });
@@ -2208,8 +2226,119 @@ app.get('/api/residents/by-code/panel-check', async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
+// ==================== DRAFT RESIDENT FORMS (no panel yet) ====================
+// Build a residents form before the building/panel exists in the system, then assign it to a panel.
+// Before assignment: editable via its committee link, no panel actions, no resident self-signup link.
+function mgrOk(b) {
+  const adminUser = process.env.ADMIN_USER || 'admin';
+  return !!(b && b.username === adminUser && b.password === process.env.ADMIN_PASS);
+}
+function draftView(d) {
+  return { id: String(d._id), name: d.name || '', status: d.status || 'draft', residentsCount: (d.residents || []).length,
+    apartmentsCount: d.apartmentsCount || 0, createdBy: d.createdBy || '', createdByName: d.createdByName || '',
+    code: d.committeeCode || '', assignedMac: d.assignedMac || '', assignedAt: d.assignedAt || null,
+    lastSavedBy: d.lastSavedBy || '', lastSavedAt: d.lastSavedAt || null, buildingAddress: d.buildingAddress || '',
+    createdAt: d.createdAt, updatedAt: d.updatedAt };
+}
+function draftAssignError(res, r) {
+  return res.status(r.conflict ? 409 : 400).json({ success: false, error: r.error || 'שגיאה' });
+}
+// Manager
+app.post('/api/manager/resident-drafts/list', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try { res.json({ success: true, drafts: (await db.listResidentDrafts()).map(draftView) }); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/resident-drafts/create', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const d = await db.createResidentDraft({ name: req.body.name, createdBy: 'manager' });
+    try { await logActivity({ phoneNumber: 'manager', action: 'residents_draft_create', mac: null, details: { draftId: String(d._id), name: d.name }, success: true }); } catch (e) {}
+    res.json({ success: true, draft: draftView(d) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+// Reuse as a template: a new unassigned copy (residents, grouping, address, code wish) with a new committee code.
+app.post('/api/manager/resident-drafts/duplicate', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const src = await db.getResidentDraft(req.body.id);
+    if (!src) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    const d = await db.createResidentDraft({ name: String(req.body.name || ((src.name || 'טופס') + ' (עותק)')), createdBy: 'manager',
+      residents: src.residents, groupNameBy: src.groupNameBy, groupNames: src.groupNames, buildingAddress: src.buildingAddress, entryCode: src.entryCode });
+    res.json({ success: true, draft: draftView(d) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/resident-drafts/rename', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const d = await db.renameResidentDraft(req.body.id, req.body.name);
+    if (!d) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    res.json({ success: true, draft: draftView(d) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/resident-drafts/assign', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const cleanMac = prCleanMac(req.body.mac).replace(/[^0-9A-F]/g, '');
+  if (cleanMac.length !== 12) return res.status(400).json({ success: false, error: 'MAC לא תקין' });
+  try {
+    const r = await db.assignResidentDraft(req.body.id, cleanMac, 'manager');
+    if (!r.ok) return draftAssignError(res, r);
+    try { await logActivity({ phoneNumber: 'manager', action: 'residents_draft_assign', mac: cleanMac, details: { draftId: String(req.body.id) }, success: true }); } catch (e) {}
+    res.json({ success: true, mac: cleanMac, status: r.doc.status, code: r.doc.committeeCode, replacedCode: r.replacedCode || '' });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/resident-drafts/delete', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try { res.json({ success: await db.deleteResidentDraft(req.body.id) }); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+// Installer (same phone-based pattern as the other installer resident routes; only his own drafts/panels)
+async function installerDraft(phone, id) {
+  const d = await db.getResidentDraft(id);
+  return (d && d.createdBy === phone) ? d : null;
+}
+app.get('/api/installer/resident-drafts', async (req, res) => {
+  try {
+    const phone = String(req.query.phone || '').trim();
+    if (!phone) return res.status(400).json({ success: false, error: 'phone required' });
+    res.json({ success: true, drafts: (await db.listResidentDrafts(phone)).map(draftView) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/installer/resident-drafts/create', async (req, res) => {
+  try {
+    const phone = String(req.body.phoneNumber || '').trim();
+    const inst = phone ? await db.getInstallerDetails(phone) : null;
+    if (!inst) return res.status(403).json({ success: false, error: 'unknown installer' });
+    const d = await db.createResidentDraft({ name: req.body.name, createdBy: phone, createdByName: inst.installerName || '' });
+    try { await logActivity({ phoneNumber: phone, action: 'residents_draft_create', mac: null, details: { draftId: String(d._id), name: d.name }, success: true }); } catch (e) {}
+    res.json({ success: true, draft: draftView(d) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/installer/resident-drafts/assign', async (req, res) => {
+  try {
+    const phone = String(req.body.phoneNumber || '').trim();
+    const cleanMac = prCleanMac(req.body.mac);
+    if (!phone || !cleanMac) return res.status(400).json({ success: false, error: 'phoneNumber and mac required' });
+    if (!(await installerDraft(phone, req.body.id))) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    if (!(await prInstallerOwnsMac(phone, cleanMac))) return res.status(403).json({ success: false, error: 'not your panel' });
+    const r = await db.assignResidentDraft(req.body.id, cleanMac, phone, phone);
+    if (!r.ok) return draftAssignError(res, r);
+    try { await logActivity({ phoneNumber: phone, action: 'residents_draft_assign', mac: cleanMac, details: { draftId: String(req.body.id) }, success: true }); } catch (e) {}
+    res.json({ success: true, mac: cleanMac, status: r.doc.status, code: r.doc.committeeCode });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/installer/resident-drafts/delete', async (req, res) => {
+  try {
+    const phone = String(req.body.phoneNumber || '').trim();
+    const d = await installerDraft(phone, req.body.id);
+    if (!d) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    if (d.assignedMac) return res.status(400).json({ success: false, error: 'טופס ששויך לפנל לא נמחק מכאן' });
+    res.json({ success: await db.deleteResidentDraft(req.body.id) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 // Keep-alive ping endpoint
-app.get('/api/ping', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+app.get('/api/ping', (req, res) => res.json({ ok: true, version: require('./package.json').version, time: new Date().toISOString() }));
 
 // ==================== REBOOT ENDPOINT ====================
 app.post('/api/manager/reboot', async (req, res) => {

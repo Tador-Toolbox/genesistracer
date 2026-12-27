@@ -1127,7 +1127,7 @@ async function setResidentListCode(mac) {
   const existing = await db.collection('panel_residents').findOne({ mac });
   if (existing && existing.committeeCode) return existing.committeeCode;   // reuse if already issued
   let code;
-  for (let i = 0; i < 8; i++) { code = genResidentCode(); if (!(await db.collection('panel_residents').findOne({ committeeCode: code }))) break; }
+  for (let i = 0; i < 8; i++) { code = genResidentCode(); if (!(await residentCodeTaken(code))) break; }
   const now = new Date();
   await db.collection('panel_residents').updateOne(
     { mac },
@@ -1146,7 +1146,7 @@ async function setResidentSignupCode(mac) {
   let code;
   for (let i = 0; i < 8; i++) {
     code = genResidentCode();
-    if (!(await db.collection('panel_residents').findOne({ $or: [{ signupCode: code }, { committeeCode: code }] }))) break;
+    if (!(await residentCodeTaken(code))) break;
   }
   const now = new Date();
   await db.collection('panel_residents').updateOne(
@@ -1174,6 +1174,133 @@ async function resolveResidentSignup(mac, id, status, by) {
     { $set: { 'signups.$.status': status, 'signups.$.resolvedAt': new Date(), 'signups.$.resolvedBy': by || '' } }
   );
   return r.modifiedCount === 1;
+}
+
+// ── Draft resident lists ("טופס ללא פנל") ──
+// A residents form built BEFORE it is linked to a panel/building. Kept in its own collection so none of the
+// per-MAC panel_residents paths can ever touch it. It gets its own committee code (the committee can fill it);
+// the residents' self-signup link stays off until it is assigned. Assigning copies it into panel_residents for
+// that MAC and MOVES the committee code there, so the committee's link keeps working.
+async function residentCodeTaken(code) {
+  if (await db.collection('panel_residents').findOne({ $or: [{ signupCode: code }, { committeeCode: code }] })) return true;
+  if (await db.collection('resident_list_drafts').findOne({ committeeCode: code })) return true;
+  return false;
+}
+async function genFreeResidentCode() {
+  let code;
+  for (let i = 0; i < 12; i++) { code = genResidentCode(); if (!(await residentCodeTaken(code))) return code; }
+  return code;
+}
+async function createResidentDraft(fields) {
+  await connectDB();
+  const now = new Date();
+  const f = fields || {};
+  const rec = {
+    name: String(f.name || '').trim().slice(0, 80) || 'טופס דיירים',
+    residents: Array.isArray(f.residents) ? f.residents : [],
+    groupNameBy: ['apartment', 'family', 'office'].includes(f.groupNameBy) ? f.groupNameBy : 'apartment',
+    groupNames: (f.groupNames && typeof f.groupNames === 'object') ? f.groupNames : {},
+    buildingAddress: String(f.buildingAddress || '').slice(0, 120),
+    entryCode: String(f.entryCode || '').replace(/\D/g, '').slice(0, 5),
+    status: 'draft',
+    createdBy: String(f.createdBy || 'manager'),          // 'manager' or the installer's phone
+    createdByName: String(f.createdByName || ''),
+    committeeCode: await genFreeResidentCode(),
+    history: [{ at: now, event: 'created', by: String(f.createdBy || 'manager') }],
+    createdAt: now, updatedAt: now,
+  };
+  rec.apartmentsCount = new Set(rec.residents.map(r => String((r && r.apartment) || '').trim()).filter(Boolean)).size;
+  const r = await db.collection('resident_list_drafts').insertOne(rec);
+  rec._id = r.insertedId;
+  return rec;
+}
+function draftIdQuery(id) {
+  try { return { _id: new ObjectId(String(id)) }; } catch (e) { return null; }
+}
+async function getResidentDraft(id) {
+  await connectDB();
+  const q = draftIdQuery(id); if (!q) return null;
+  return db.collection('resident_list_drafts').findOne(q);
+}
+async function getResidentDraftByCode(code) {
+  await connectDB();
+  if (!code) return null;
+  return db.collection('resident_list_drafts').findOne({ committeeCode: String(code).trim().toUpperCase() });
+}
+async function listResidentDrafts(createdBy) {
+  await connectDB();
+  const q = createdBy ? { createdBy: String(createdBy) } : {};
+  return db.collection('resident_list_drafts').find(q).sort({ updatedAt: -1 }).limit(500).toArray();
+}
+async function saveResidentDraft(id, residents, status, extra) {
+  await connectDB();
+  const q = draftIdQuery(id); if (!q) return null;
+  const now = new Date();
+  const set = { residents: Array.isArray(residents) ? residents : [], updatedAt: now };
+  set.apartmentsCount = new Set(set.residents.map(r => String((r && r.apartment) || '').trim()).filter(Boolean)).size;
+  if (status) set.status = status;
+  if (status === 'pending') set.submittedAt = now;
+  if (extra && ['apartment', 'family', 'office'].includes(extra.groupNameBy)) set.groupNameBy = extra.groupNameBy;
+  if (extra && typeof extra.buildingAddress === 'string') set.buildingAddress = extra.buildingAddress;
+  if (extra && extra.groupNames && typeof extra.groupNames === 'object') set.groupNames = extra.groupNames;
+  if (extra && typeof extra.entryCode === 'string') set.entryCode = extra.entryCode;
+  if (extra && extra.savedBy) { set.lastSavedBy = extra.savedBy; set.lastSavedAt = now; }
+  if (extra && typeof extra.name === 'string' && extra.name.trim()) set.name = extra.name.trim().slice(0, 80);
+  const push = { history: { at: now, event: status === 'pending' ? 'submit' : 'save', by: (extra && extra.savedBy) || '', count: set.residents.length } };
+  // Only unassigned drafts can still be edited.
+  await db.collection('resident_list_drafts').updateOne(Object.assign({}, q, { assignedMac: { $exists: false } }), { $set: set, $push: push });
+  return db.collection('resident_list_drafts').findOne(q);
+}
+async function renameResidentDraft(id, name) {
+  await connectDB();
+  const q = draftIdQuery(id); if (!q) return null;
+  await db.collection('resident_list_drafts').updateOne(q, { $set: { name: String(name || '').trim().slice(0, 80), updatedAt: new Date() } });
+  return db.collection('resident_list_drafts').findOne(q);
+}
+async function deleteResidentDraft(id) {
+  await connectDB();
+  const q = draftIdQuery(id); if (!q) return false;
+  const r = await db.collection('resident_list_drafts').deleteOne(q);
+  return r.deletedCount === 1;
+}
+// Copy a draft into the panel's resident list. Refuses when the panel already has residents or a list
+// waiting/approved — an existing list is never overwritten. Returns { ok, error?, doc?, replacedCode? }.
+async function assignResidentDraft(id, mac, by, phoneNumber) {
+  await connectDB();
+  const q = draftIdQuery(id); if (!q) return { ok: false, error: 'טופס לא נמצא' };
+  const draft = await db.collection('resident_list_drafts').findOne(q);
+  if (!draft) return { ok: false, error: 'טופס לא נמצא' };
+  if (draft.assignedMac) return { ok: false, error: 'הטופס כבר שויך לפנל ' + draft.assignedMac };
+  const existing = await db.collection('panel_residents').findOne({ mac });
+  if (existing && (((existing.residents || []).length) || ['pending', 'approved'].includes(existing.status))) {
+    return { ok: false, conflict: true, error: 'לפנל הזה כבר יש רשימת דיירים — לא דורסים רשימה קיימת' };
+  }
+  const now = new Date();
+  const set = {
+    mac, residents: draft.residents || [], apartmentsCount: draft.apartmentsCount || 0,
+    status: draft.status === 'pending' ? 'pending' : 'draft',
+    groupNameBy: draft.groupNameBy || 'apartment', groupNames: draft.groupNames || {},
+    buildingAddress: draft.buildingAddress || '', entryCode: draft.entryCode || '',
+    committeeCode: draft.committeeCode, fromDraftId: String(draft._id), fromDraftName: draft.name || '',
+    updatedAt: now,
+  };
+  if (draft.submittedAt) set.submittedAt = draft.submittedAt;
+  if (draft.lastSavedBy) { set.lastSavedBy = draft.lastSavedBy; set.lastSavedAt = draft.lastSavedAt || now; }
+  const owner = phoneNumber || (/^\d/.test(String(draft.createdBy || '')) ? draft.createdBy : '');
+  if (owner) set.phoneNumber = owner;
+  const replacedCode = (existing && existing.committeeCode && existing.committeeCode !== draft.committeeCode) ? existing.committeeCode : '';
+  await db.collection('panel_residents').updateOne(
+    { mac },
+    { $set: set, $setOnInsert: { createdAt: now },
+      $push: { history: { at: now, event: 'from_draft', by: by || '', draftName: draft.name || '', count: (draft.residents || []).length } } },
+    { upsert: true }
+  );
+  await db.collection('resident_list_drafts').updateOne(q, {
+    $set: { assignedMac: mac, assignedAt: now, assignedBy: by || '', status: 'assigned', oldCommitteeCode: draft.committeeCode, updatedAt: now },
+    $unset: { committeeCode: '' },
+    $push: { history: { at: now, event: 'assigned', by: by || '', mac } },
+  });
+  return { ok: true, doc: await db.collection('panel_residents').findOne({ mac }), replacedCode };
 }
 
 async function getPanelResidentsByCode(code) {
@@ -1404,6 +1531,8 @@ module.exports = {
   listActiveBlockedSips,
   setPanelResidentsStatus,
   setResidentListCode,
+  createResidentDraft, getResidentDraft, getResidentDraftByCode, listResidentDrafts, saveResidentDraft,
+  renameResidentDraft, deleteResidentDraft, assignResidentDraft,
   setResidentSignupCode,
   getPanelResidentsBySignupCode,
   addResidentSignup,

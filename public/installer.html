@@ -757,6 +757,12 @@
           <span class="action-card-label" data-i18n="residentsListBtn">רשימת דיירים</span>
         </button>
 
+        <!-- Draft residents forms built before the panel is linked -->
+        <button class="action-card" data-module="residentsList" data-section="management" onclick="openResidentDrafts()">
+          <span class="material-symbols-outlined">edit_note</span>
+          <span class="action-card-label" data-i18n="residentDraftsBtn">טפסי דיירים בלי פנל</span>
+        </button>
+
         <!-- Create committee (ועד) account for this panel -->
         <button class="action-card" data-module="createCommittee" data-section="management" onclick="openCreateCommittee()">
           <span class="material-symbols-outlined">groups_3</span>
@@ -892,7 +898,7 @@
       phoneLabel:"Phone Number", passwordLabel:"Password", loginBtn:"Login",
       panelTitle:"Device Lookup", panelSubtitle:"Select a MAC and press Remote Access",
       lookupBtn:"Remote Access", logoutBtn:"Logout", rebootBtn:"Reboot",
-      supportBtn:"Support", mgrMsgBtn:"Manager messages", catalogBtn:"Catalog", residentsListBtn:"Residents List",
+      supportBtn:"Support", mgrMsgBtn:"Manager messages", catalogBtn:"Catalog", residentsListBtn:"Residents List", residentDraftsBtn:"Resident forms without a panel",
       searchPh:"Search device by name or MAC...",
       secPanel:"Panel Actions", secResidents:"Residents & Faces", secManagement:"Management", secComm:"Manager Communication", secInfo:"Info & Resources",
       emergencyBtn:"Emergency Door Open", tempCodeBtn:"Issue Temporary Code", permCodeBtn:"Change Permanent Code",
@@ -914,7 +920,7 @@
       phoneLabel:"מספר טלפון", passwordLabel:"סיסמה", loginBtn:"התחבר",
       panelTitle:"חיפוש מכשיר", panelSubtitle:"בחר כתובת MAC ולחץ התחברות מרחוק",
       lookupBtn:"התחברות מרחוק", logoutBtn:"התנתק", rebootBtn:"אתחול מכשיר",
-      supportBtn:"תמיכה", mgrMsgBtn:"הודעות מהמנהל", catalogBtn:"קטלוג מוצרים", residentsListBtn:"רשימת דיירים",
+      supportBtn:"תמיכה", mgrMsgBtn:"הודעות מהמנהל", catalogBtn:"קטלוג מוצרים", residentsListBtn:"רשימת דיירים", residentDraftsBtn:"טפסי דיירים בלי פנל",
       searchPh:"חפש מכשיר לפי שם או כתובת MAC...",
       secPanel:"פעולות פנל", secResidents:"דיירים ופנים", secManagement:"ניהול", secComm:"תקשורת עם המנהל", secInfo:"מידע ומשאבים",
       emergencyBtn:"פתיחת דלת חירום", tempCodeBtn:"הנפקת קוד זמני", permCodeBtn:"החלפת קוד קבוע",
@@ -1105,6 +1111,122 @@
       }));
     } catch (e) {}
     window.open('/residenter.html', '_blank');
+  }
+
+
+  // ── 📝 Residents forms built BEFORE the panel is linked (drafts). Fill now, link to one of my panels later. ──
+  function openResidentDrafts() {
+    const entered = prompt(currentLang === 'he' ? 'הזן קוד גישה:' : 'Enter access code:');
+    if (entered == null) return;
+    if (String(entered).trim() !== RESIDENT_BLOCK_CODE) return alert(currentLang === 'he' ? 'קוד שגוי' : 'Wrong code');
+    renderResidentDrafts();
+  }
+  async function renderResidentDrafts() {
+    const he = currentLang === 'he';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    let drafts = [];
+    try {
+      const r = await fetch('/api/installer/resident-drafts?phone=' + encodeURIComponent(installerData.phoneNumber)).then(x => x.json());
+      if (r.success) drafts = r.drafts || [];
+    } catch (e) {}
+    window._myDrafts = drafts;
+    const old = document.getElementById('rdOverlay'); if (old) old.remove();
+    const pill = 'font-size:12px;font-weight:700;border:1px solid #cfd6de;background:#fff;border-radius:999px;padding:4px 10px;cursor:pointer;margin:3px 0 0 4px;';
+    const rows = drafts.length ? drafts.map((d, i) => {
+      let st;
+      if (d.assignedMac) st = '✅ ' + (he ? 'שויך לפנל ' : 'Linked to panel ') + '<span style="font-family:monospace;">' + esc(d.assignedMac) + '</span>';
+      else if (d.status === 'pending') st = '📤 ' + (he ? 'נשלח — ממתין לשיוך לפנל' : 'Sent — waiting to be linked to a panel');
+      else st = '📝 ' + (he ? 'טיוטה' : 'Draft');
+      const acts = d.assignedMac ? '' :
+        '<button style="' + pill + '" onclick="rdOpen(' + i + ')">✏️ ' + (he ? 'פתח' : 'Open') + '</button>' +
+        '<button style="' + pill + '" onclick="rdLink(' + i + ')">🔗 ' + (he ? 'קישור לוועד' : 'Committee link') + '</button>' +
+        '<button style="' + pill + 'border-color:#2563eb;color:#2563eb;" onclick="rdAssign(' + i + ')">🏢 ' + (he ? 'שייך לפנל' : 'Link to panel') + '</button>' +
+        '<button style="' + pill + 'color:#b91c1c;" onclick="rdDelete(' + i + ')">🗑</button>';
+      return '<div style="border:1px solid #e6eaef;border-radius:10px;padding:10px 12px;margin-bottom:8px;">' +
+        '<div style="font-weight:700;font-size:14px;">' + esc(d.name) + '</div>' +
+        '<div style="font-size:12px;color:#667;margin-top:3px;">' + (he ? 'דיירים: ' : 'Residents: ') + d.residentsCount + ' · ' + (he ? 'דירות: ' : 'Apartments: ') + d.apartmentsCount + ' · ' + st + '</div>' +
+        (acts ? '<div style="margin-top:6px;">' + acts + '</div>' : '') + '</div>';
+    }).join('') : '<div style="font-size:13px;color:#667;padding:8px 2px;">' + (he ? 'אין עדיין טפסים. אפשר לבנות טופס עכשיו ולשייך אותו לפנל כשהבניין מוכן.' : 'No forms yet. You can build one now and link it to a panel when the building is ready.') + '</div>';
+    const ov = document.createElement('div'); ov.id = 'rdOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    ov.innerHTML =
+      '<div dir="' + (he ? 'rtl' : 'ltr') + '" style="background:#fff;color:#111;border-radius:16px;max-width:460px;width:100%;max-height:80vh;overflow:auto;padding:22px;font-family:inherit;">' +
+        '<div style="font-size:18px;font-weight:800;margin-bottom:4px;">📝 ' + (he ? 'טפסי דיירים בלי פנל' : 'Resident forms without a panel') + '</div>' +
+        '<div style="font-size:12px;color:#667;margin-bottom:12px;">' + (he ? 'בונים את רשימת הדיירים לפני שהפנל מותקן, ומשייכים לפנל אחר כך. קישור ההרשמה לדיירים נפתח רק אחרי השיוך.' : 'Build the residents list before the panel is installed and link it to the panel later. The residents\' signup link opens only after linking.') + '</div>' +
+        '<button id="rdNew" style="width:100%;margin-bottom:12px;padding:10px;background:#e8001c;color:#fff;border:none;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;">➕ ' + (he ? 'טופס חדש' : 'New form') + '</button>' +
+        rows +
+        '<button id="rdClose" style="width:100%;margin-top:6px;padding:9px;background:#eceff3;color:#111;border:none;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;">' + (he ? 'סגור' : 'Close') + '</button>' +
+      '</div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#rdClose').onclick = () => ov.remove();
+    ov.querySelector('#rdNew').onclick = rdNew;
+  }
+  function rdUrl(code) { return location.origin + '/residenter.html#code=' + encodeURIComponent(code); }
+  async function rdNew() {
+    const he = currentLang === 'he';
+    const name = prompt(he ? 'שם הטופס (לדוגמה: הרצל 12, פתח תקווה):' : 'Form name (e.g. 12 Herzl St, Petah Tikva):');
+    if (name == null) return;
+    try {
+      const r = await fetch('/api/installer/resident-drafts/create', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: installerData.phoneNumber, name: name.trim() }) }).then(x => x.json());
+      if (!r.success) return alert('❌ ' + (r.error || 'error'));
+      window.open(rdUrl(r.draft.code) + '&by=' + encodeURIComponent(installerData.phoneNumber) + '&lang=' + currentLang, '_blank');
+      renderResidentDrafts();
+    } catch (e) { alert('❌ ' + e.message); }
+  }
+  function rdOpen(i) {
+    const d = (window._myDrafts || [])[i]; if (!d || !d.code) return;
+    window.open(rdUrl(d.code) + '&by=' + encodeURIComponent(installerData.phoneNumber) + '&lang=' + currentLang, '_blank');
+  }
+  function rdLink(i) {
+    const d = (window._myDrafts || [])[i]; if (!d || !d.code) return;
+    const he = currentLang === 'he';
+    prompt(he ? 'קישור לוועד למילוי הטופס. אחרי השיוך לפנל, אותו קישור ממשיך לעבוד:' : 'Committee link to fill the form. After linking to a panel, the same link keeps working:', rdUrl(d.code));
+  }
+  async function rdDelete(i) {
+    const d = (window._myDrafts || [])[i]; if (!d) return;
+    const he = currentLang === 'he';
+    if (!confirm(he ? ('למחוק את הטופס "' + d.name + '"? קישור הוועד שלו יפסיק לעבוד.') : ('Delete the form "' + d.name + '"? Its committee link stops working.'))) return;
+    try {
+      const r = await fetch('/api/installer/resident-drafts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: installerData.phoneNumber, id: d.id }) }).then(x => x.json());
+      if (!r.success) return alert('❌ ' + (r.error || 'error'));
+      renderResidentDrafts();
+    } catch (e) { alert('❌ ' + e.message); }
+  }
+  function rdAssign(i) {
+    const he = currentLang === 'he';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const d = (window._myDrafts || [])[i]; if (!d) return;
+    const panels = installerData?.macAddresses || [];
+    if (!panels.length) return alert(he ? 'אין לך פנלים לשייך אליהם' : 'You have no panels to link to');
+    const rows = panels.map(m => {
+      const label = [m.descriptionInstaller || m.description || '', m.address || '', m.mac].filter(Boolean).map(esc).join(' · ');
+      return '<button class="rdRow" data-mac="' + esc(m.mac) + '" style="display:block;width:100%;text-align:start;border:1px solid #e6eaef;background:#fff;border-radius:10px;padding:11px 12px;margin-bottom:8px;font:inherit;font-size:13px;cursor:pointer;">' + label + '</button>';
+    }).join('');
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;';
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div dir="' + (he ? 'rtl' : 'ltr') + '" style="background:#fff;color:#111;border-radius:16px;max-width:440px;width:100%;max-height:80vh;overflow:auto;padding:20px;font-family:inherit;">' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">🏢 ' + (he ? 'שיוך "' : 'Link "') + esc(d.name) + (he ? '" לפנל' : '" to a panel') + '</div>' +
+      '<div style="font-size:12px;color:#667;margin-bottom:12px;">' + (he ? 'פנל שכבר יש לו רשימת דיירים לא יידרס.' : 'A panel that already has a residents list is not overwritten.') + '</div>' +
+      rows + '<button class="rdCancel" style="width:100%;padding:9px;background:#eceff3;color:#111;border:none;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;">' + (he ? 'ביטול' : 'Cancel') + '</button></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('.rdCancel').onclick = () => ov.remove();
+    ov.querySelectorAll('.rdRow').forEach(b => b.onclick = async () => {
+      const mac = b.getAttribute('data-mac');
+      if (!confirm(he ? ('לשייך את "' + d.name + '" לפנל ' + mac + '?') : ('Link "' + d.name + '" to panel ' + mac + '?'))) return;
+      try {
+        const r = await fetch('/api/installer/resident-drafts/assign', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber: installerData.phoneNumber, id: d.id, mac }) }).then(x => x.json());
+        if (!r.success) return alert('❌ ' + (r.error || 'error'));
+        ov.remove();
+        alert(he ? ('✅ הטופס שויך לפנל ' + r.mac + '. הרשימה נמצאת עכשיו ב"רשימת דיירים" של הפנל, וקישור הוועד ממשיך לעבוד.')
+                 : ('✅ Linked to panel ' + r.mac + '. The list is now in the panel\'s "Residents List", and the committee link keeps working.'));
+        renderResidentDrafts();
+      } catch (e) { alert('❌ ' + e.message); }
+    });
   }
 
   // Open the Resident Update v2 (beta) page for the selected panel.
