@@ -318,15 +318,15 @@ async function loadGuestCard() {
   try { list = ((await api('/api/gym/guests')).guests || []).filter(g => g.status === 'active' || g.status === 'active_used'); }
   catch (e) { host.innerHTML = `<div class="small">${esc(e.message)}</div>`; return; }
   if (!$('#guestCardList')) return;
-  host.innerHTML = list.length ? list.map(g => `<div class="list-row"><div><div class="name">${esc(g.name)} · <span dir="ltr" style="font-family:monospace;font-size:16px;letter-spacing:2px">${esc(g.pin)}</span></div>
-      <div class="small">${esc(fmtDate(g.date))} · ${esc(g.start)}-${esc(g.end)} · ${g.oneTime ? 'כניסה אחת' : 'ללא הגבלה'}${g.status === 'active_used' ? ' · נכנס' : ''}</div></div>
-      <span style="display:flex;gap:6px"><button class="btn" data-gwa="${esc(g.id)}">ווטסאפ</button><button class="btn danger" data-gcancel="${esc(g.id)}">ביטול</button></span></div>`).join('')
+  host.innerHTML = list.length ? list.map(g => `<div class="list-row"><div><div class="name">${esc(g.name)} · ${guestKey(g, true)}</div>
+      <div class="small">${esc(fmtDate(g.date))} · ${esc(g.start)}-${esc(g.end)} · ${g.oneTime ? 'כניסה אחת' : 'ללא הגבלה'}${g.status === 'active_used' ? ' · נכנס' : ''}${guestWaiting(g) ? ' · ממתין לתמונה' : ''}</div></div>
+      <span style="display:flex;gap:6px">${g.method !== 'face' || g.waText ? `<button class="btn" data-gwa="${esc(g.id)}">ווטסאפ</button>` : ''}<button class="btn danger" data-gcancel="${esc(g.id)}">ביטול</button></span></div>`).join('')
     : `<div class="empty">${esc(tx('dashGuestEmpty', 'אין קודי אורח פעילים כרגע.'))}</div>`;
   host.querySelectorAll('[data-gwa]').forEach(b => b.addEventListener('click', () => { const g = list.find(x => x.id === b.dataset.gwa); window.open(guestWaLink(g), '_blank', 'noopener'); }));
   host.querySelectorAll('[data-gcancel]').forEach(b => b.addEventListener('click', async () => {
     const g = list.find(x => x.id === b.dataset.gcancel);
-    if (!await confirmBox(`לבטל את הקוד של ${g.name}?`, 'ביטול קוד', true)) return;
-    try { await withBusy('מבטל את הקוד', () => api('/api/gym/guests/' + g.id, { method: 'DELETE' }), PANEL_STEPS); toast('הקוד בוטל'); } catch (e) { toast(e.message); }
+    if (!await confirmBox(g.method === 'face' ? `לבטל את הכניסה של ${g.name}? הפנים יימחקו מהדלתות.` : `לבטל את הקוד של ${g.name}?`, 'ביטול', true)) return;
+    try { await withBusy('מבטל', () => api('/api/gym/guests/' + g.id, { method: 'DELETE' }), PANEL_STEPS); toast('בוטל'); } catch (e) { toast(e.message); }
     loadGuestCard();
   }));
 }
@@ -550,7 +550,7 @@ function monthsEndISO(start, months) {
 }
 
 // ---------- MEMBER CARD ----------
-const ACTION = { self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
+const ACTION = { guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
 async function viewMember(id) {
   const j = await api('/api/gym/members/' + encodeURIComponent(id));
   const m = j.member, p = j.plan;
@@ -884,22 +884,27 @@ async function exportLog() {
 }
 
 // ---------- GUESTS ----------
+// Face guests show "פנים" in place of a code; until the guest sends the selfie they are "waiting for photo".
+const guestKey = (g, live) => g.method === 'face' ? '<span style="font-weight:600">פנים</span>' : `<span dir="ltr" style="font-family:monospace;letter-spacing:2px">${live ? esc(g.pin) : '••••'}</span>`;
+const guestWaiting = (g) => g.method === 'face' && g.faceStatus === 'waiting';
 const GUEST_ST = { active: ['פעיל', 'active'], active_used: ['פעיל · נכנס', 'active'], used: ['נוצל', 'frozen'], expired: ['פג', 'expired'], cancelled: ['בוטל', 'expired'] };
 async function viewGuests() {
   const j = await api('/api/gym/guests');
   const rows = j.guests.map(g => {
     const [t, cls] = GUEST_ST[g.status] || [g.status, 'unknown'];
     const live = g.status === 'active' || g.status === 'active_used';
-    return `<tr><td class="name">${esc(g.name)}</td><td style="white-space:nowrap">${telLink(g.phone)}</td><td>${fmtDate(g.date)}</td><td>${esc(g.start)}-${esc(g.end)}</td><td dir="ltr" style="text-align:right;font-weight:700;letter-spacing:2px">${live ? esc(g.pin) : '••••'}</td><td>${g.oneTime ? 'כניסה אחת' : 'ללא הגבלה'}</td><td><span class="badge b-${cls}">${t}</span></td>
-      <td style="white-space:nowrap">${live ? `<button class="btn" data-wa="${g.id}">ווטסאפ</button> <button class="btn danger" data-cancel="${g.id}">ביטול</button>` : ''}</td></tr>`;
+    const st = live && guestWaiting(g) ? 'ממתין לתמונה' : t;
+    const wa = live && (g.method !== 'face' || g.waText);
+    return `<tr><td class="name">${esc(g.name)}</td><td style="white-space:nowrap">${telLink(g.phone)}</td><td>${fmtDate(g.date)}</td><td>${esc(g.start)}-${esc(g.end)}</td><td style="font-weight:700">${guestKey(g, live)}</td><td>${g.oneTime ? 'כניסה אחת' : 'ללא הגבלה'}</td><td><span class="badge b-${cls}">${st}</span></td>
+      <td style="white-space:nowrap">${live ? `${wa ? `<button class="btn" data-wa="${g.id}">ווטסאפ</button> ` : ''}<button class="btn danger" data-cancel="${g.id}">ביטול</button>` : ''}</td></tr>`;
   }).join('');
   after(() => {
     $('#newGuest').addEventListener('click', guestFlow);
     document.querySelectorAll('[data-wa]').forEach(b => b.addEventListener('click', () => { const g = j.guests.find(x => x.id === b.dataset.wa); window.open(guestWaLink(g), '_blank', 'noopener'); }));
     document.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
       const g = j.guests.find(x => x.id === b.dataset.cancel);
-      if (!await confirmBox(`לבטל את הקוד של ${g.name}?`, 'ביטול קוד', true)) return;
-      try { await withBusy('מבטל את הקוד', () => api('/api/gym/guests/' + g.id, { method: 'DELETE' }), PANEL_STEPS); toast('הקוד בוטל'); route(); } catch (e) { toast(e.message); }
+      if (!await confirmBox(g.method === 'face' ? `לבטל את הכניסה של ${g.name}? הפנים יימחקו מהדלתות.` : `לבטל את הקוד של ${g.name}?`, 'ביטול', true)) return;
+      try { await withBusy('מבטל', () => api('/api/gym/guests/' + g.id, { method: 'DELETE' }), PANEL_STEPS); toast('בוטל'); route(); } catch (e) { toast(e.message); }
     }));
   });
   return header('אורחים', 'קודי כניסה לאורחים ולאימון ניסיון, 30 הימים האחרונים', '<button class="btn primary" id="newGuest">כניסת אורח</button>')
@@ -911,7 +916,7 @@ function guestMsg(g, gymName) {
 function guestWaLink(g, gymName) {
   const p = String(g.phone || '').replace(/\D/g, '');
   const to = /^05\d{8}$/.test(p) ? '972' + p.slice(1) : '';
-  return `https://wa.me/${to}?text=${encodeURIComponent(guestMsg(g, gymName))}`;
+  return `https://wa.me/${to}?text=${encodeURIComponent(g.method === 'face' ? (g.waText || '') : guestMsg(g, gymName))}`;
 }
 function guestFlow() {
   const now = new Date(); const hh = String(now.getHours()).padStart(2, '0');
@@ -920,15 +925,37 @@ function guestFlow() {
     <div class="two"><label class="f">שם האורח<input class="in" id="gsN" placeholder="למשל: דנה"></label><label class="f">טלפון נייד (לווטסאפ)<input class="in" id="gsP" type="tel" inputmode="tel" maxlength="12" placeholder="05X-XXXXXXX"></label></div>
     <label class="f">תאריך<input class="in" type="date" id="gsD" value="${todayISO()}" min="${todayISO()}"></label>
     <div class="two"><label class="f">משעה<input class="in" type="time" id="gsS" value="${hh}:00"></label><label class="f">עד שעה<input class="in" type="time" id="gsE" value="${endH}:${endH === '23' ? '59' : '00'}"></label></div>
+    <fieldset style="border:none;padding:0;margin:0;display:flex;gap:18px;flex-wrap:wrap"><legend class="small" style="padding:0;margin-bottom:6px">איך האורח ייכנס</legend>
+      <label class="check"><input type="radio" name="gsM" value="code" checked>קוד לקודן</label>
+      <label class="check"><input type="radio" name="gsM" value="face">זיהוי פנים</label></fieldset>
     <label class="check" style="align-self:flex-start"><input type="checkbox" id="gsOne" checked>לכניסה אחת בלבד</label>
-    <p class="small" style="margin:0">ייווצר קוד בן 4 ספרות בכל הדלתות, שעובד רק בשעות שנבחרו.</p>
+    <p class="small" style="margin:0" id="gsHint">ייווצר קוד בן 4 ספרות בכל הדלתות, שעובד רק בשעות שנבחרו.</p>
     <div class="err" id="gsErr" role="alert"></div>
     <div class="acts"><button class="btn" data-close>ביטול</button><button class="btn primary" id="gsOk">יצירת קוד</button></div>`,
-  (bg, close) => $('#gsOk', bg).addEventListener('click', async () => {
-    const body = { name: $('#gsN', bg).value, phone: $('#gsP', bg).value.replace(/\D/g, ''), date: $('#gsD', bg).value, start: $('#gsS', bg).value, end: $('#gsE', bg).value, oneTime: $('#gsOne', bg).checked };
+  (bg, close) => {
+  const method = () => (bg.querySelector('[name="gsM"]:checked') || {}).value || 'code';
+  bg.querySelectorAll('[name="gsM"]').forEach(r => r.addEventListener('change', () => {
+    $('#gsHint', bg).textContent = method() === 'face' ? 'האורח יקבל בווטסאפ קישור לצילום תמונה. הדלת תיפתח לו בזיהוי פנים רק בשעות שנבחרו, ואחרי זה הפנים נמחקים מהדלתות.' : 'ייווצר קוד בן 4 ספרות בכל הדלתות, שעובד רק בשעות שנבחרו.';
+  }));
+  $('#gsOk', bg).addEventListener('click', async () => {
+    const body = { name: $('#gsN', bg).value, phone: $('#gsP', bg).value.replace(/\D/g, ''), date: $('#gsD', bg).value, start: $('#gsS', bg).value, end: $('#gsE', bg).value, oneTime: $('#gsOne', bg).checked, method: method() };
     if (!body.name.trim()) return ($('#gsErr', bg).textContent = 'חסר שם האורח');
+    if (body.method === 'face' && !body.phone) return ($('#gsErr', bg).textContent = 'לכניסה בזיהוי פנים צריך טלפון נייד, כדי לשלוח לאורח קישור לצילום');
     if (body.phone && !/^05\d{8}$/.test(body.phone)) return ($('#gsErr', bg).textContent = 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05');
     close();
+    if (body.method === 'face') {
+      try {
+        const r = await api('/api/gym/guests', { method: 'POST', body });
+        const g = { ...body, waText: r.waText };
+        openModal(`<h2>קישור לצילום ל${esc(g.name)}</h2>
+          <p style="margin:0">שלחו לאורח את הקישור. אחרי שיצלם, הדלת תיפתח לו בזיהוי פנים ב-${esc(fmtDate(g.date))} בין ${esc(g.start)}-${esc(g.end)}${g.oneTime ? ', לכניסה אחת' : ''}.</p>
+          <input class="in" readonly dir="ltr" value="${esc(r.link)}" onclick="this.select()">
+          <div class="acts"><button class="btn" data-close>סגירה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(guestWaLink(g))}" target="_blank" rel="noopener">שליחה בווטסאפ</a></div>`,
+          (bg2) => bg2.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { if (location.hash === '#guests') route(); })));
+        if (location.hash === '#guests') route(); else loadGuestCard();
+      } catch (e) { toast(e.message); }
+      return;
+    }
     try {
       const r = await withBusy('יוצר קוד אורח', () => api('/api/gym/guests', { method: 'POST', body }), PANEL_STEPS);
       const g = { ...body, pin: r.pin };
@@ -941,7 +968,8 @@ function guestFlow() {
         (bg2, close2) => bg2.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { if (location.hash === '#guests') route(); })));
       if (location.hash === '#guests') route(); else loadGuestCard();
     } catch (e) { toast(e.message); }
-  }));
+  });
+  });
 }
 
 // ---------- STATS (placeholder) ----------

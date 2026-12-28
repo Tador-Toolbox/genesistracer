@@ -1148,6 +1148,16 @@ module.exports = function registerGym(app, deps) {
     codesIntro: 'קודים קבועים לכל הדלתות, למשל לצוות או לניקיון. מקלידים אותם בקודן של הדלת.',
     codesButton: 'קוד חדש',
     codesEmpty: 'אין קודי כניסה קבועים.',
+    // Guest entry by face: the guest gets a one-time selfie link (gym-guest.html). Placeholders: {gym} {name} {date} {start} {end} {link}.
+    guestFaceWhatsapp: 'שלום {name}, כדי להיכנס ל{gym} בזיהוי פנים ב-{date} בין {start}-{end}, צלמו תמונה בקישור: {link}',
+    guestFaceTitle: 'צילום תמונה לכניסה',
+    guestFaceIntro: 'שלום {name}, הדלת ב{gym} תיפתח לך בזיהוי פנים ב-{date} בין {start}-{end}. אחרי זה התמונה נמחקת מהדלת.',
+    guestFaceTips: 'תאורה טובה, הפנים מול המצלמה, בלי משקפי שמש, כובע או מסכה, ורק אתם בתמונה.',
+    guestFaceButton: 'שליחה',
+    guestFaceConsent: 'אני מסכים/ה שחדר הכושר ישתמש בתמונת הפנים שלי לצורך כניסה, רק בזמן שנקבע.',
+    guestFaceDoneTitle: 'מוכן!',
+    guestFaceDoneBody: 'התמונה נשלחה לדלת. הדלת תיפתח לך בזיהוי פנים ב-{date} בין {start}-{end}.',
+    guestFaceInvalid: 'הקישור לא בתוקף או שכבר נוצל. פנו לחדר הכושר.',
     logKeepNote: 'יומן הכניסות נשמר {period} אחורה. כניסות ישנות יותר נמחקות אוטומטית. לשמירה לתקופה ארוכה יותר, פנו לתדאור.',
     statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדאור.',
     // Self-signup page (gym-signup.html) + the WhatsApp message. Placeholders: {gym} {name} {link} {days}.
@@ -1331,13 +1341,100 @@ module.exports = function registerGym(app, deps) {
     if (jerusalemMs(g.date, ...g.end.split(':').map(Number), 59) < Date.now()) return 'expired';
     return used ? 'active_used' : 'active';
   }
+  // ---------- 🙂 guest entry by face ----------
+  // The guest's selfie goes straight to every door as a face record that the PANEL limits to the guest's date
+  // and hours (and to one entry when oneTime). The photo is not kept anywhere else. After the window ends the
+  // record is deleted from the doors by the cleanup below (retried every 20 minutes while a door is offline).
+  const guestEndMs = (g) => jerusalemMs(g.date, ...String(g.end || '23:59').split(':').map(Number), 59);
+  const heDate = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  const guestFaceUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-guest.html?t=${token}`;
+  const guestVars = (g, gymName, link) => ({ name: g.name, gym: gymName || '', date: heDate(g.date), start: g.start, end: g.end, link: link || '' });
+  function guestFaceWaText(req, g, texts) { return fillText(texts.guestFaceWhatsapp, guestVars(g, req.gym && req.gym.name, guestFaceUrl(req, g.faceToken))); }
+  async function guestByFaceToken(token) {
+    if (!/^[a-f0-9]{32}$/.test(String(token || ''))) return null;
+    const d = await database();
+    const g = await d.collection('gym_guests').findOne({ faceToken: token, method: 'face', faceStatus: 'waiting', status: { $ne: 'cancelled' }, faceTokenExpires: { $gt: new Date() } });
+    if (!g) return null;
+    const gym = await d.collection('gyms').findOne({ _id: g.gymId });
+    if (!gym || gym.disabled) return null;
+    return { g, gym };
+  }
+  app.get('/api/gym/guest-face/:token', async (req, res) => {
+    const texts = await gymTexts();
+    const x = await guestByFaceToken(req.params.token);
+    if (!x) return res.status(404).json({ success: false, error: texts.guestFaceInvalid, texts });
+    const v = guestVars(x.g, x.gym.name);
+    const out = {};
+    ['guestFaceTitle', 'guestFaceIntro', 'guestFaceTips', 'guestFaceButton', 'guestFaceConsent', 'guestFaceDoneTitle', 'guestFaceDoneBody'].forEach(k => { out[k] = fillText(texts[k], v); });
+    res.json({ success: true, gymName: x.gym.name, name: x.g.name, texts: out });
+  });
+  app.post('/api/gym/guest-face/:token', loginLimiter, upload.single('photo'), async (req, res) => {
+    try {
+      const texts = await gymTexts();
+      const x = await guestByFaceToken(req.params.token);
+      if (!x) return res.status(404).json({ success: false, error: texts.guestFaceInvalid });
+      if (!req.file) return res.status(400).json({ success: false, error: 'לא צולמה תמונה' });
+      if (req.body.consent !== 'true') return res.status(400).json({ success: false, error: 'יש לאשר את השימוש בתמונה' });
+      const { g, gym } = x;
+      const access = { effective: jerusalemMs(g.date, 0, 0, 0), expired: jerusalemMs(g.date, 23, 59, 59), weekdays: [0, 1, 2, 3, 4, 5, 6],
+        count: g.oneTime ? 1 : -1, begin: `${g.start}:00`, end: `${g.end}:59` };
+      const panels = {}, results = [];
+      for (const p of (gym.panels || [])) {
+        try {
+          const r = await uploadFace(await panelConn(p.mac), g.label, req.file.buffer, access);
+          dbg(gym._id, 'guest_face_upload', { mac: p.mac, ok: r.ok, id: r.id, step: r.step, response: r.response });
+          if (!r.ok) throw new Error('הדלת לא קיבלה את התמונה');
+          panels[p.mac] = { id: r.id }; results.push({ mac: p.mac, ok: true });
+        } catch (e) { results.push({ mac: p.mac, error: e.message }); }
+      }
+      const d = await database();
+      if (!Object.keys(panels).length) {
+        await d.collection('gym_guests').updateOne({ _id: g._id }, { $set: { faceError: results[0]?.error || '', faceErrorAt: new Date() } });
+        return res.status(502).json({ success: false, error: 'לא הצלחנו לשלוח את התמונה לדלת כרגע. נסו שוב בעוד כמה דקות.' });
+      }
+      await d.collection('gym_guests').updateOne({ _id: g._id }, { $set: { panels, faceStatus: 'enrolled', enrolledAt: new Date(), consent: true, consentAt: new Date(), faceResults: results }, $unset: { faceToken: '' } });
+      logAction(gym._id, null, 'guest_face', 'guest', { name: g.name, results });
+      res.json({ success: true, partial: results.some(r => !r.ok) });
+    } catch (e) { dbg(null, 'guest_face_error', { error: e.message }); res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
+  });
+  // Delete a guest's face record from one door: by its id, or by its label when the id wasn't read back.
+  async function deleteGuestFace(conn, g, info) {
+    const ids = info && info.id != null ? [info.id]
+      : (await getAllPanelFaces(conn.host, conn.port, conn.token)).filter(f => (f.label || '').trim() === g.label).map(f => f.id);
+    for (const id of ids) await deleteFaceFromPanel(conn.host, conn.port, conn.token, id);
+  }
+  // Remove face guests from the doors once their time is over. A door that is offline keeps its entry and is retried.
+  async function removeEndedGuestFaces() {
+    const d = await database();
+    const rows = await d.collection('gym_guests').find({ method: 'face', faceStatus: 'enrolled' }).toArray();
+    for (const g of rows) {
+      if (guestEndMs(g) > Date.now()) continue;
+      const left = {};
+      for (const [mac, info] of Object.entries(g.panels || {})) {
+        try { await deleteGuestFace(await panelConn(mac), g, info); }
+        catch (e) { left[mac] = { ...info, error: e.message }; }
+      }
+      if (Object.keys(left).length) { await d.collection('gym_guests').updateOne({ _id: g._id }, { $set: { panels: left } }); dbg(g.gymId, 'guest_face_remove_retry', { name: g.name, left }); }
+      else { await d.collection('gym_guests').updateOne({ _id: g._id }, { $set: { faceStatus: 'removed', facesRemovedAt: new Date(), panels: {} } }); dbg(g.gymId, 'guest_face_removed', { name: g.name }); }
+    }
+  }
+  setInterval(() => { removeEndedGuestFaces().catch(e => dbg(null, 'guest_face_remove_error', { error: e.message })); }, 20 * 60 * 1000).unref();
+
   app.get('/api/gym/guests', gymAuth, async (req, res) => {
     try {
       const d = await database();
       const since = todayStr(-30);
       const rows = await d.collection('gym_guests').find({ gymId: req.gym._id, date: { $gte: since } }).sort({ createdAt: -1 }).limit(200).toArray();
       const out = [];
-      for (const g of rows) out.push({ id: String(g._id), name: g.name, phone: g.phone, date: g.date, start: g.start, end: g.end, oneTime: g.oneTime, pin: g.pin, status: await guestStatus(d, g), createdAt: g.createdAt, createdBy: g.createdBy });
+      const texts = await gymTexts();
+      for (const g of rows) {
+        const o = { id: String(g._id), name: g.name, phone: g.phone, date: g.date, start: g.start, end: g.end, oneTime: g.oneTime, pin: g.pin, status: await guestStatus(d, g), createdAt: g.createdAt, createdBy: g.createdBy, method: g.method === 'face' ? 'face' : 'code' };
+        if (o.method === 'face') {
+          o.faceStatus = g.faceStatus || 'waiting';
+          if (o.faceStatus === 'waiting' && g.faceToken && g.faceTokenExpires > new Date()) o.waText = guestFaceWaText(req, g, texts);
+        }
+        out.push(o);
+      }
       res.json({ success: true, guests: out });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
@@ -1462,6 +1559,19 @@ module.exports = function registerGym(app, deps) {
       if (!doors.length) return res.status(400).json({ success: false, error: 'לא הוגדרו דלתות' });
       const label = `אורח ${name} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
+      // Face guest: nothing goes to the panel yet. The guest gets a one-time selfie link that works until the window ends.
+      if (req.body.method === 'face') {
+        if (!/^05\d{8}$/.test(phone)) return res.status(400).json({ success: false, error: 'לכניסה בזיהוי פנים צריך טלפון נייד, כדי לשלוח לאורח קישור לצילום' });
+        const d = await database();
+        const doc = { gymId, name, phone, date, start, end, oneTime, label, method: 'face', faceStatus: 'waiting', panels: {},
+          faceToken: crypto.randomBytes(16).toString('hex'), faceTokenExpires: new Date(guestEndMs({ date, end })),
+          status: 'active', createdAt: new Date(), createdBy: req.gymUser };
+        const ins = await d.collection('gym_guests').insertOne(doc);
+        logAction(gymId, null, 'guest_create', req.gymUser, { name, date, start, end, oneTime, method: 'face' });
+        return res.json({ success: true, id: String(ins.insertedId), method: 'face', label, date, start, end, oneTime, gymName: req.gym.name,
+          link: guestFaceUrl(req, doc.faceToken), waText: guestFaceWaText(req, doc, await gymTexts()) });
+      }
+
       // Connect to every door first and collect the codes already in use, so the PIN is free on all of them.
       const conns = {}; const results = []; const usedPins = new Set();
       for (const mac of doors) {
@@ -1517,16 +1627,19 @@ module.exports = function registerGym(app, deps) {
       for (const [mac, info] of Object.entries(g.panels || {})) {
         const r = { mac };
         try {
-          if (info.id == null) throw new Error('מזהה הקוד בפנל לא ידוע');
           const conn = await panelConn(mac);
-          await deleteFaceFromPanel(conn.host, conn.port, conn.token, info.id); // batchdelete works for codes too
+          if (g.method === 'face') await deleteGuestFace(conn, g, info);
+          else {
+            if (info.id == null) throw new Error('מזהה הקוד בפנל לא ידוע');
+            await deleteFaceFromPanel(conn.host, conn.port, conn.token, info.id); // batchdelete works for codes too
+          }
           r.ok = true;
         } catch (e) { r.error = e.message; }
         results.push(r);
       }
       const failed = results.filter(r => !r.ok);
       if (failed.length) return res.status(502).json({ success: false, error: failed[0].error, results });
-      await d.collection('gym_guests').updateOne({ _id: id }, { $set: { status: 'cancelled', cancelledAt: new Date() } });
+      await d.collection('gym_guests').updateOne({ _id: id }, { $set: { status: 'cancelled', cancelledAt: new Date(), ...(g.method === 'face' ? { faceStatus: 'removed', facesRemovedAt: new Date() } : {}) }, $unset: { faceToken: '' } });
       logAction(req.gym._id, null, 'guest_cancel', req.gymUser, { name: g.name });
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
