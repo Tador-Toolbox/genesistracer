@@ -239,6 +239,20 @@ module.exports = function registerGym(app, deps) {
       price: String(b.price || '').slice(0, 30),
     };
   }
+  // Sample plans added to every NEW gym account (existing gyms are not touched). Days א-ש, all doors, monthly.
+  const SAMPLE_PLANS = [
+    { name: 'דוגמא : מסלול מלא', start: '06:00', end: '23:00' },
+    { name: 'דוגמא : מסלול חצי יום בוקר', start: '06:00', end: '16:00' },
+    { name: 'דוגמא : מסלול חצי יום ערב', start: '16:00', end: '23:59' },
+  ];
+  async function addSamplePlans(d, gymId) {
+    const t = Date.now();
+    const docs = SAMPLE_PLANS.map((sp, i) => ({
+      ...sanitizePlan({ ...sp, days: [0, 1, 2, 3, 4, 5, 6], durationType: 'monthly', doors: [], price: '' }),
+      gymId, sample: true, createdAt: new Date(t + i),
+    }));
+    await d.collection('gym_plans').insertMany(docs);
+  }
   app.get('/api/gym/plans', gymAuth, async (req, res) => {
     const d = await database();
     const plans = await d.collection('gym_plans').find({ gymId: req.gym._id }).sort({ createdAt: 1 }).toArray();
@@ -1515,6 +1529,8 @@ module.exports = function registerGym(app, deps) {
         address: String(req.body.address || '').trim().slice(0, 120),
         panels, disabled: false, createdAt: new Date(), createdBy: req.body.username,
       });
+      // Every new gym opens with 3 sample plans (normal plans: the gym manager can edit or delete them).
+      try { await addSamplePlans(d, r.insertedId); } catch (e) { dbg(r.insertedId, 'sample_plans_failed', { error: e.message }); }
       logActivity({ phoneNumber: req.body.username, action: 'gym_create', mac: panels[0]?.mac || null, details: { name, loginPhone }, success: true });
       res.json({ success: true, id: String(r.insertedId), loginPhone, password: plain });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
