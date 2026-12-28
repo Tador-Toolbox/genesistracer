@@ -2337,6 +2337,94 @@ app.post('/api/installer/resident-drafts/delete', async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
+// ==================== SALESPEOPLE (sales.html) — create draft residents forms + send the committee link ====================
+// Own login (phone + password from the manager), token per session (12h). A salesperson sees ONLY his own forms
+// and cannot assign them to a panel — the manager does that from רשימות דיירים.
+async function salesAuth(req, res) {
+  const s = await db.getSalesSession(req.headers['x-sales-token']);
+  if (!s) { res.status(401).json({ success: false, error: 'יש להתחבר מחדש' }); return null; }
+  return s;
+}
+const salesKey = phone => 'sales:' + phone;
+async function salesDraft(sess, id) {
+  const d = await db.getResidentDraft(id);
+  return (d && d.createdBy === salesKey(sess.phone)) ? d : null;
+}
+app.post('/api/sales/login', loginLimiter, async (req, res) => {
+  try {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.ip;
+    const r = await db.loginSalesUser(req.body.phone, req.body.password);
+    await logActivity({ phoneNumber: String(req.body.phone || 'unknown'), action: r ? 'login' : 'login_failed', mac: null, details: { ip, role: 'sales' }, success: !!r });
+    if (!r) return res.status(401).json({ success: false, error: 'טלפון או סיסמה שגויים' });
+    res.json({ success: true, token: r.token, name: r.name, phone: r.phone });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/sales/logout', async (req, res) => {
+  try { await db.logoutSales(req.headers['x-sales-token']); res.json({ success: true }); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.get('/api/sales/drafts', async (req, res) => {
+  try {
+    const s = await salesAuth(req, res); if (!s) return;
+    res.json({ success: true, name: s.name, phone: s.phone, drafts: (await db.listResidentDrafts(salesKey(s.phone))).map(draftView) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/sales/drafts/create', async (req, res) => {
+  try {
+    const s = await salesAuth(req, res); if (!s) return;
+    const d = await db.createResidentDraft({ name: req.body.name, createdBy: salesKey(s.phone), createdByName: s.name });
+    try { await logActivity({ phoneNumber: salesKey(s.phone), action: 'residents_draft_create', mac: null, details: { draftId: String(d._id), name: d.name }, success: true }); } catch (e) {}
+    res.json({ success: true, draft: draftView(d) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/sales/drafts/rename', async (req, res) => {
+  try {
+    const s = await salesAuth(req, res); if (!s) return;
+    const d = await salesDraft(s, req.body.id);
+    if (!d) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    if (d.assignedMac || !String(req.body.name || '').trim()) return res.status(400).json({ success: false, error: 'לא ניתן לשנות שם' });
+    res.json({ success: true, draft: draftView(await db.renameResidentDraft(req.body.id, req.body.name)) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/sales/drafts/delete', async (req, res) => {
+  try {
+    const s = await salesAuth(req, res); if (!s) return;
+    const d = await salesDraft(s, req.body.id);
+    if (!d) return res.status(404).json({ success: false, error: 'טופס לא נמצא' });
+    if (d.assignedMac) return res.status(400).json({ success: false, error: 'טופס ששויך לפנל לא נמחק מכאן' });
+    res.json({ success: await db.deleteResidentDraft(req.body.id) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+// Manager: salespeople accounts
+app.post('/api/manager/sales-users/list', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const users = await db.listSalesUsers();
+    const drafts = await db.listResidentDrafts();
+    res.json({ success: true, users: users.map(u => ({ phone: u.phone, name: u.name || '', password: u.plainPassword || '', createdAt: u.createdAt, lastLogin: u.lastLogin || null,
+      forms: drafts.filter(d => d.createdBy === salesKey(u.phone)).length })) });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/sales-users/create', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const r = await db.createSalesUser(req.body.name, req.body.phone);
+    if (!r.success) return res.status(400).json(r);
+    try { await logActivity({ phoneNumber: 'manager', action: 'sales_user_create', mac: null, details: { phone: r.phone }, success: true }); } catch (e) {}
+    res.json(r);
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/sales-users/reset', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try { const r = await db.resetSalesPassword(req.body.phone); res.status(r.success ? 200 : 404).json(r); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/sales-users/delete', async (req, res) => {
+  if (!mgrOk(req.body)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try { res.json({ success: await db.deleteSalesUser(req.body.phone) }); }   // his forms stay (manager still sees them)
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 // Keep-alive ping endpoint
 app.get('/api/ping', (req, res) => res.json({ ok: true, version: require('./package.json').version, time: new Date().toISOString() }));
 

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>טפסי דיירים — אנשי מכירות — Tador</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap">
+<style>
+  :root{ --red:#e8001c; --ink:#17202a; --muted:#64717e; --line:#e6eaef; --bg:#f4f6f8; --card:#fff; --ok:#2e9e3f; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Heebo",Arial,sans-serif;line-height:1.5}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  header{background:var(--red);color:#fff;border-radius:16px;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  header .t{font-size:1.2rem;font-weight:800} header .s{font-size:.8rem;opacity:.92}
+  header img{height:26px}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .login{max-width:360px;margin:30px auto;text-align:center}
+  .login input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;margin-bottom:10px;text-align:center}
+  button.b{border:none;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer}
+  .b-red{background:var(--red);color:#fff} .b-gray{background:#eef1f4;color:var(--ink)}
+  .b:disabled{opacity:.5;cursor:default}
+  .msg{min-height:18px;font-size:.88rem;margin-top:8px} .msg.err{color:var(--red)} .msg.ok{color:var(--ok)}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .top .who{font-weight:700}
+  .help{background:#eef4ff;border:1px solid #c9dafc;color:#1e3a8a;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.86rem}
+  .form{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--card)}
+  .form .n{font-weight:800;font-size:1.02rem}
+  .form .meta{font-size:.84rem;color:var(--muted);margin-top:2px}
+  .form .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .form .acts button{border:1px solid #cfd6de;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:.84rem;font-weight:700;cursor:pointer}
+  .form .acts .wa{background:#25d366;border-color:#25d366;color:#fff}
+  .form .acts .del{color:#b91c1c}
+  .st{display:inline-block;font-size:.78rem;font-weight:700;padding:2px 9px;border-radius:20px;margin-inline-start:6px}
+  .st-draft{background:#eef1f4;color:#64717e} .st-pending{background:#fff4d6;color:#9a6b00} .st-assigned{background:#e4f6e6;color:#2e7d32}
+  .empty{color:var(--muted);text-align:center;padding:20px 8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><div class="t">טפסי דיירים לבניינים</div><div class="s">אנשי מכירות · בניית טופס ושליחה לוועד</div></div>
+    <img src="/tador-logo-white.png" alt="Tador">
+  </header>
+
+  <div id="loginBox" class="box login" style="display:none">
+    <h2 style="margin:0 0 6px;font-size:1.1rem">כניסת איש מכירות</h2>
+    <p style="margin:0 0 14px;color:var(--muted);font-size:.86rem">הטלפון והסיסמה מתקבלים מהמנהל.</p>
+    <input id="lPhone" placeholder="טלפון (05XXXXXXXX)" inputmode="tel" dir="ltr">
+    <input id="lPass" type="password" placeholder="סיסמה" dir="ltr">
+    <button class="b b-red" style="width:100%" onclick="doLogin()">כניסה</button>
+    <div id="lMsg" class="msg err"></div>
+  </div>
+
+  <div id="mainBox" style="display:none">
+    <div class="top">
+      <div class="who" id="whoLbl"></div>
+      <div style="display:flex;gap:8px">
+        <button class="b b-red" onclick="newForm()">➕ טופס חדש</button>
+        <button class="b b-gray" onclick="logout()">יציאה</button>
+      </div>
+    </div>
+    <div class="help">איך זה עובד: יוצרים טופס לבניין (לדוגמה "הרצל 12"), שולחים לוועד את הקישור בוואטסאפ, והוועד ממלא את רשימת הדיירים. אפשר לפתוח את הטופס בכל זמן ולראות מה מילאו. כשהפנל מותקן, המנהל משייך את הטופס לפנל.</div>
+    <div id="forms"></div>
+    <div id="msg" class="msg"></div>
+  </div>
+</div>
+
+<script>
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  let TOKEN = '', ME = { name:'', phone:'' }, FORMS = [];
+  try { TOKEN = localStorage.getItem('salesToken') || ''; } catch (e) {}
+  function msg(t, ok){ const m = document.getElementById('msg'); m.textContent = t || ''; m.className = 'msg ' + (ok ? 'ok' : 'err'); }
+  function showLogin(err){ document.getElementById('loginBox').style.display = 'block'; document.getElementById('mainBox').style.display = 'none'; document.getElementById('lMsg').textContent = err || ''; }
+  async function api(path, body){
+    const opt = { method: body ? 'POST' : 'GET', headers: { 'Content-Type':'application/json', 'x-sales-token': TOKEN } };
+    if (body) opt.body = JSON.stringify(body);
+    const r = await fetch(path, opt);
+    const d = await r.json().catch(() => ({ success:false, error:'שגיאה' }));
+    if (r.status === 401 && path !== '/api/sales/login') { TOKEN = ''; try { localStorage.removeItem('salesToken'); } catch (e) {} showLogin('יש להתחבר מחדש'); }
+    return d;
+  }
+  async function doLogin(){
+    const phone = document.getElementById('lPhone').value.trim(), password = document.getElementById('lPass').value;
+    if (!phone || !password) { document.getElementById('lMsg').textContent = 'יש להזין טלפון וסיסמה'; return; }
+    const d = await api('/api/sales/login', { phone, password });
+    if (!d.success) { document.getElementById('lMsg').textContent = d.error || 'כניסה נכשלה'; return; }
+    TOKEN = d.token; try { localStorage.setItem('salesToken', TOKEN); } catch (e) {}
+    load();
+  }
+  async function logout(){ await api('/api/sales/logout', {}); TOKEN = ''; try { localStorage.removeItem('salesToken'); } catch (e) {} showLogin(); }
+  document.getElementById('lPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+  const linkFor = f => location.origin + '/residenter.html#code=' + encodeURIComponent(f.code);
+  function stHtml(f){
+    if (f.assignedMac) return '<span class="st st-assigned">✅ שויך לפנל</span>';
+    if (f.status === 'pending') return '<span class="st st-pending">📤 הוועד שלח את הרשימה</span>';
+    if (f.residentsCount) return '<span class="st st-draft">📝 הוועד התחיל למלא</span>';
+    return '<span class="st st-draft">עוד לא מילאו</span>';
+  }
+  function render(){
+    document.getElementById('whoLbl').textContent = '👔 ' + (ME.name || ME.phone);
+    const box = document.getElementById('forms');
+    if (!FORMS.length) { box.innerHTML = '<div class="box empty">אין עדיין טפסים. לחצו "➕ טופס חדש" כדי להתחיל.</div>'; return; }
+    box.innerHTML = FORMS.map((f, i) => {
+      const when = f.lastSavedAt ? new Date(f.lastSavedAt).toLocaleString('he-IL', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+      const acts = f.assignedMac ? '' :
+        `<button class="wa" onclick="sendWa(${i})">💬 שלח לוועד בוואטסאפ</button>
+         <button onclick="copyLink(${i})">🔗 העתק קישור</button>
+         <button onclick="openForm(${i})">✏️ פתח טופס</button>
+         <button onclick="renameForm(${i})">✎ שם</button>
+         <button class="del" onclick="delForm(${i})">🗑 מחק</button>`;
+      return `<div class="form"><div class="n">${esc(f.name)}${stHtml(f)}</div>
+        <div class="meta">דיירים: <b>${f.residentsCount}</b> · דירות: <b>${f.apartmentsCount}</b>${when ? ' · עודכן ' + esc(when) : ''}${f.buildingAddress ? ' · 📍 ' + esc(f.buildingAddress) : ''}</div>
+        ${acts ? '<div class="acts">' + acts + '</div>' : ''}</div>`;
+    }).join('');
+  }
+  async function load(){
+    if (!TOKEN) { showLogin(); return; }
+    const d = await api('/api/sales/drafts');
+    if (!d.success) return;
+    ME = { name: d.name, phone: d.phone }; FORMS = d.drafts || [];
+    document.getElementById('loginBox').style.display = 'none'; document.getElementById('mainBox').style.display = 'block';
+    render();
+  }
+  async function newForm(){
+    const name = prompt('שם הבניין לטופס (לדוגמה: הרצל 12, פתח תקווה):');
+    if (name == null || !name.trim()) return;
+    const d = await api('/api/sales/drafts/create', { name: name.trim() });
+    if (!d.success) { msg(d.error || 'שגיאה'); return; }
+    msg('✓ הטופס "' + d.draft.name + '" נוצר. עכשיו אפשר לשלוח אותו לוועד.', true);
+    await load();
+  }
+  function sendWa(i){
+    const f = FORMS[i]; if (!f) return;
+    const text = 'שלום, זה הטופס לרישום דיירי הבניין ' + f.name + '. נא למלא את פרטי הדיירים:\n' + linkFor(f);
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  }
+  async function copyLink(i){
+    const f = FORMS[i]; if (!f) return;
+    try { await navigator.clipboard.writeText(linkFor(f)); msg('✓ הקישור הועתק', true); }
+    catch (e) { prompt('הקישור לוועד:', linkFor(f)); }
+  }
+  function openForm(i){
+    const f = FORMS[i]; if (!f) return;
+    window.open(linkFor(f) + '&by=' + encodeURIComponent('sales:' + ME.phone), '_blank');
+  }
+  async function renameForm(i){
+    const f = FORMS[i]; if (!f) return;
+    const name = prompt('שם חדש לטופס:', f.name || ''); if (name == null || !name.trim()) return;
+    const d = await api('/api/sales/drafts/rename', { id: f.id, name: name.trim() });
+    if (!d.success) { msg(d.error || 'שגיאה'); return; }
+    load();
+  }
+  async function delForm(i){
+    const f = FORMS[i]; if (!f) return;
+    if (!confirm('למחוק את הטופס "' + f.name + '"' + (f.residentsCount ? ' עם ' + f.residentsCount + ' דיירים' : '') + '? הקישור של הוועד יפסיק לעבוד.')) return;
+    const d = await api('/api/sales/drafts/delete', { id: f.id });
+    if (!d.success) { msg(d.error || 'שגיאה'); return; }
+    load();
+  }
+  load();
+</script>
+<script src="/pw-toggle.js?v=2.2.0"></script>
+</body>
+</html>

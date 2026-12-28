@@ -1303,6 +1303,67 @@ async function assignResidentDraft(id, mac, by, phoneNumber) {
   return { ok: true, doc: await db.collection('panel_residents').findOne({ mac }), replacedCode };
 }
 
+// ── Salespeople ("אנשי מכירות") — their own login page (sales.html) to create draft residents forms and send
+// the committee link. They see only their own forms; the manager assigns forms to panels.
+function genSalesPassword() {
+  const alpha = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let p = ''; for (let i = 0; i < 8; i++) p += alpha[Math.floor(Math.random() * alpha.length)];
+  return p;
+}
+function cleanSalesPhone(p) { return String(p || '').replace(/\D/g, ''); }
+async function createSalesUser(name, phone) {
+  await connectDB();
+  const ph = cleanSalesPhone(phone);
+  if (!/^05\d{8}$/.test(ph)) return { success: false, error: 'מספר טלפון לא תקין (05XXXXXXXX)' };
+  if (await db.collection('sales_users').findOne({ phone: ph })) return { success: false, error: 'איש מכירות עם הטלפון הזה כבר קיים' };
+  const plain = genSalesPassword();
+  await db.collection('sales_users').insertOne({ phone: ph, name: String(name || '').trim().slice(0, 60), password: hashPassword(plain), plainPassword: plain, createdAt: new Date() });
+  return { success: true, phone: ph, password: plain };
+}
+async function listSalesUsers() {
+  await connectDB();
+  return db.collection('sales_users').find({}).sort({ createdAt: -1 }).toArray();
+}
+async function resetSalesPassword(phone) {
+  await connectDB();
+  const ph = cleanSalesPhone(phone);
+  const plain = genSalesPassword();
+  const r = await db.collection('sales_users').updateOne({ phone: ph }, { $set: { password: hashPassword(plain), plainPassword: plain } });
+  if (!r.matchedCount && !r.modifiedCount) return { success: false, error: 'לא נמצא' };
+  await db.collection('sales_sessions').deleteMany({ phone: ph });
+  return { success: true, password: plain };
+}
+async function deleteSalesUser(phone) {
+  await connectDB();
+  const ph = cleanSalesPhone(phone);
+  const r = await db.collection('sales_users').deleteOne({ phone: ph });
+  await db.collection('sales_sessions').deleteMany({ phone: ph });
+  return r.deletedCount === 1;
+}
+async function loginSalesUser(phone, password) {
+  await connectDB();
+  const u = await db.collection('sales_users').findOne({ phone: cleanSalesPhone(phone) });
+  if (!u || !password || !verifyPassword(String(password), u.password)) return null;
+  const token = require('crypto').randomBytes(24).toString('hex');
+  const now = new Date();
+  await db.collection('sales_sessions').insertOne({ token, phone: u.phone, createdAt: now, expiresAt: new Date(now.getTime() + 12 * 3600 * 1000) });
+  await db.collection('sales_users').updateOne({ phone: u.phone }, { $set: { lastLogin: now } });
+  return { token, phone: u.phone, name: u.name || '' };
+}
+async function getSalesSession(token) {
+  await connectDB();
+  if (!token) return null;
+  const s = await db.collection('sales_sessions').findOne({ token: String(token) });
+  if (!s) return null;
+  if (new Date(s.expiresAt) < new Date()) { await db.collection('sales_sessions').deleteOne({ token: String(token) }); return null; }
+  const u = await db.collection('sales_users').findOne({ phone: s.phone });   // deleted salesperson → session dead
+  return u ? { phone: u.phone, name: u.name || '' } : null;
+}
+async function logoutSales(token) {
+  await connectDB();
+  await db.collection('sales_sessions').deleteOne({ token: String(token || '') });
+}
+
 async function getPanelResidentsByCode(code) {
   await connectDB();
   if (!code) return null;
@@ -1533,6 +1594,7 @@ module.exports = {
   setResidentListCode,
   createResidentDraft, getResidentDraft, getResidentDraftByCode, listResidentDrafts, saveResidentDraft,
   renameResidentDraft, deleteResidentDraft, assignResidentDraft,
+  createSalesUser, listSalesUsers, resetSalesPassword, deleteSalesUser, loginSalesUser, getSalesSession, logoutSales,
   setResidentSignupCode,
   getPanelResidentsBySignupCode,
   addResidentSignup,

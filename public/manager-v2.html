@@ -1054,6 +1054,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
           <h2 style="margin:0;">📝 טפסי דיירים בלי פנל</h2>
           <div style="display:flex;gap:8px;">
+            <button onclick="v2SalesUsers()" style="padding:6px 12px;background:#7c3aed;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">👔 אנשי מכירות</button>
             <button onclick="v2DraftNew()" style="padding:6px 12px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">➕ טופס חדש</button>
             <button onclick="v2LoadDrafts()" style="padding:6px 12px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:600;">רענן</button>
           </div>
@@ -5215,6 +5216,76 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       ov.style.display = 'flex';
     }
 
+
+    // ── 👔 Salespeople: own page /sales.html to create residents forms and send the committee link ──
+    async function v2SalesApi(path, extra) {
+      if (!window.__mgr) { alert('יש להתחבר מחדש'); return null; }
+      try {
+        return await fetch('/api/manager/sales-users/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ username: window.__mgr.username, password: window.__mgr.password }, extra || {})) }).then(r => r.json());
+      } catch (e) { return { success: false, error: 'שגיאת תקשורת' }; }
+    }
+    async function v2SalesUsers() {
+      const d = await v2SalesApi('list'); if (!d) return;
+      if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+      window.__salesUsers = d.users || [];
+      let ov = document.getElementById('v2SalesOv'); if (ov) ov.remove();
+      ov = document.createElement('div'); ov.id = 'v2SalesOv';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+      ov.onclick = e => { if (e.target === ov) ov.remove(); };
+      const page = location.origin + '/sales.html';
+      const btn = (label, onclick, bg, color) => `<button onclick="${onclick}" style="padding:4px 10px;margin:2px;background:${bg};color:${color};border:none;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:700;">${label}</button>`;
+      const rows = window.__salesUsers.map((u, i) => `<tr>
+          <td style="padding:7px;border-bottom:1px solid #eee;"><b>${v2SecEsc(u.name || '—')}</b><div style="font-size:11px;color:#6b7280;" dir="ltr">${v2SecEsc(u.phone)}</div></td>
+          <td style="padding:7px;border-bottom:1px solid #eee;text-align:center;"><b style="font-family:monospace;background:#fef9c3;padding:1px 6px;border-radius:4px;">${v2SecEsc(u.password)}</b></td>
+          <td style="padding:7px;border-bottom:1px solid #eee;text-align:center;">${u.forms}</td>
+          <td style="padding:7px;border-bottom:1px solid #eee;text-align:center;white-space:nowrap;">
+            ${btn('💬 שלח פרטי כניסה', `v2SalesSendWa(${i})`, '#25d366', '#fff')}
+            ${btn('🔑 סיסמה חדשה', `v2SalesReset(${i})`, '#eef1f4', '#111')}
+            ${btn('🗑', `v2SalesDelete(${i})`, '#fee2e2', '#b91c1c')}</td></tr>`).join('');
+      ov.innerHTML = `<div style="background:#ffffff;color:#111111;border-radius:12px;width:min(680px,100%);max-height:85vh;overflow:auto;padding:18px;direction:rtl;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b style="font-size:17px;">👔 אנשי מכירות</b>
+            <button onclick="document.getElementById('v2SalesOv').remove()" style="border:none;background:none;font-size:20px;cursor:pointer;">✕</button></div>
+          <div style="font-size:12.5px;color:#4b5563;margin-bottom:10px;">איש מכירות נכנס לעמוד שלו עם טלפון וסיסמה, יוצר טופס דיירים לבניין ושולח את הקישור לוועד. הוא רואה רק את הטפסים שלו. השיוך לפנל נעשה כאן, ב"טפסי דיירים בלי פנל".<br>העמוד שלו: <b dir="ltr">${v2SecEsc(page)}</b></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+            <input id="v2SuName" placeholder="שם" style="flex:1 1 140px;padding:8px;border:1px solid #cbd5e1;border-radius:7px;font-family:inherit;">
+            <input id="v2SuPhone" placeholder="טלפון 05XXXXXXXX" dir="ltr" inputmode="tel" style="flex:1 1 140px;padding:8px;border:1px solid #cbd5e1;border-radius:7px;font-family:inherit;">
+            <button onclick="v2SalesCreate()" style="padding:8px 14px;background:#7c3aed;color:#fff;border:none;border-radius:7px;cursor:pointer;font-family:inherit;font-weight:700;">➕ הוסף</button>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#f6f7f9;">
+            <th style="padding:7px;text-align:right;">איש מכירות</th><th style="padding:7px;">סיסמה</th><th style="padding:7px;">טפסים</th><th style="padding:7px;">פעולות</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="4" style="padding:14px;text-align:center;color:#888;">אין עדיין אנשי מכירות</td></tr>'}</tbody></table></div>`;
+      document.body.appendChild(ov);
+    }
+    async function v2SalesCreate() {
+      const name = (document.getElementById('v2SuName').value || '').trim(), phone = (document.getElementById('v2SuPhone').value || '').trim();
+      if (!name || !phone) { alert('יש להזין שם וטלפון'); return; }
+      const d = await v2SalesApi('create', { name, phone }); if (!d) return;
+      if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+      await v2SalesUsers();
+      const i = (window.__salesUsers || []).findIndex(u => u.phone === d.phone);
+      if (i >= 0 && confirm('✅ נוצר. סיסמה: ' + d.password + '\n\nלשלוח לו את פרטי הכניסה בוואטסאפ?')) v2SalesSendWa(i);
+    }
+    function v2SalesSendWa(i) {
+      const u = (window.__salesUsers || [])[i]; if (!u) return;
+      const text = 'שלום ' + (u.name || '') + ', זה העמוד שלך לטפסי דיירים:\n' + location.origin + '/sales.html\nטלפון: ' + u.phone + '\nסיסמה: ' + u.password;
+      const to = u.phone.replace(/^0/, '972');
+      window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(text), '_blank');
+    }
+    async function v2SalesReset(i) {
+      const u = (window.__salesUsers || [])[i]; if (!u) return;
+      if (!confirm('לתת ל' + (u.name || u.phone) + ' סיסמה חדשה? הסיסמה הישנה תפסיק לעבוד.')) return;
+      const d = await v2SalesApi('reset', { phone: u.phone }); if (!d) return;
+      if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+      v2SalesUsers();
+    }
+    async function v2SalesDelete(i) {
+      const u = (window.__salesUsers || [])[i]; if (!u) return;
+      if (!confirm('למחוק את איש המכירות ' + (u.name || u.phone) + '? הוא לא יוכל להיכנס יותר. הטפסים שיצר נשארים אצלך.')) return;
+      const d = await v2SalesApi('delete', { phone: u.phone }); if (!d) return;
+      if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+      v2SalesUsers();
+    }
     // ── 📝 Draft resident forms (no panel yet) ──
     async function v2DraftApi(path, extra) {
       if (!window.__mgr) { alert('יש להתחבר מחדש'); return null; }
@@ -5232,13 +5303,16 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       const fmt = t => { try { return new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
       const rows = (d.drafts || []).map(x => {
         const id = v2SecEsc(x.id);
-        const who = x.createdBy === 'manager' ? 'המנהל' : (v2SecEsc(x.createdByName || '') + `<div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(x.createdBy)}</div>`);
+        const isSales = String(x.createdBy || '').startsWith('sales:');
+        const who = x.createdBy === 'manager' ? 'המנהל'
+          : (isSales ? `👔 ${v2SecEsc(x.createdByName || '')}<div style="font-size:11px;color:#7c3aed;font-weight:700;">איש מכירות · ${v2SecEsc(x.createdBy.slice(6))}</div>`
+          : (v2SecEsc(x.createdByName || '') + `<div style="font-size:11px;color:var(--text-dim);">${v2SecEsc(x.createdBy)}</div>`));
         let st;
         if (x.assignedMac) st = `<span style="color:#2e7d32;font-weight:700;">✅ שויך לפנל</span><div style="font-size:11px;font-family:monospace;">${v2SecEsc(x.assignedMac)}</div><div style="font-size:11px;color:var(--text-dim);">${fmt(x.assignedAt)}</div>`;
         else if (x.status === 'pending') st = `<span style="color:#9a6b00;font-weight:700;">📤 נשלח — ממתין לשיוך לפנל</span>`;
         else if (x.residentsCount) st = `<span style="color:#64717e;font-weight:700;">📝 טיוטה</span>`;
         else st = `<span style="color:#64748b;font-weight:700;">ריק — עוד לא מילאו</span>`;
-        if (!x.assignedMac && x.lastSavedAt) st += `<div style="font-size:11px;color:var(--text-dim);">נשמר ע״י ${x.lastSavedBy === 'committee' ? 'הוועד' : (x.lastSavedBy === 'manager' ? 'המנהל' : v2SecEsc(x.lastSavedBy))} · ${fmt(x.lastSavedAt)}</div>`;
+        if (!x.assignedMac && x.lastSavedAt) st += `<div style="font-size:11px;color:var(--text-dim);">נשמר ע״י ${x.lastSavedBy === 'committee' ? 'הוועד' : (x.lastSavedBy === 'manager' ? 'המנהל' : (String(x.lastSavedBy).startsWith('sales:') ? 'איש המכירות' : v2SecEsc(x.lastSavedBy)))} · ${fmt(x.lastSavedAt)}</div>`;
         const acts = x.assignedMac
           ? btn('📄 שכפל כתבנית', `v2DraftDup('${id}')`, '#eef1f4', '#111') + btn('🗑', `v2DraftDelete('${id}')`, '#fee2e2', '#b91c1c')
           : btn('✏️ פתח', `v2DraftOpen('${id}')`, '#eef1f4', '#111')
