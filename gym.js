@@ -71,6 +71,9 @@ module.exports = function registerGym(app, deps) {
     return addDays(t.toISOString().slice(0, 10), -1);
   }
   const parseMonths = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= 12 ? n : null; };
+  // Default months for a time plan. 'monthly' = 1. Old plans saved as 'days' (before 2.3.0) keep
+  // working as calendar months: 30 days → 1 month, 90 → 3 months (1–12).
+  const planMonths = (plan) => (plan.durationType === 'days' ? Math.min(12, Math.max(1, Math.round((plan.durationValue || 30) / 30))) : 1);
   function addDays(dateStr, n) {
     const [y, m, d] = dateStr.split('-').map(Number);
     const t = new Date(Date.UTC(y, m - 1, d + n));
@@ -223,8 +226,10 @@ module.exports = function registerGym(app, deps) {
   function sanitizePlan(b) {
     const days = Array.isArray(b.days) ? b.days.map(Number).filter(n => n >= 0 && n <= 6) : [0, 1, 2, 3, 4, 5, 6];
     const hm = (s, def) => (/^\d{2}:\d{2}$/.test(String(s || '')) ? s : def);
-    const durationType = b.durationType === 'entries' ? 'entries' : 'days';
-    const durationValue = Math.max(1, Math.min(3650, parseInt(b.durationValue, 10) || 30));
+    // 'monthly' = one calendar month from the member's start date (no number to type).
+    // 'entries' = punch card: durationValue is the number of entries.
+    const durationType = b.durationType === 'entries' ? 'entries' : 'monthly';
+    const durationValue = durationType === 'entries' ? Math.max(1, Math.min(3650, parseInt(b.durationValue, 10) || 10)) : 1;
     return {
       name: String(b.name || '').trim().slice(0, 60),
       days: [...new Set(days)].sort(),
@@ -328,7 +333,7 @@ module.exports = function registerGym(app, deps) {
         m.entriesLeft = plan.durationValue;
         m.endDate = m.endDate || (months ? monthsEnd(m.startDate, months) : addDays(m.startDate, 365));
       } else {
-        m.endDate = m.endDate || (months ? monthsEnd(m.startDate, months) : addDays(m.startDate, plan.durationValue - 1));
+        m.endDate = m.endDate || monthsEnd(m.startDate, months || planMonths(plan));
       }
       if (months) m.months = months;
       const doc = { ...m, planId: plan._id, gymId: req.gym._id, frozen: false, panelSync: 'none', createdAt: new Date(), createdBy: req.gymUser };
@@ -651,7 +656,7 @@ module.exports = function registerGym(app, deps) {
         set.entriesLeft = (m.entriesLeft > 0 ? m.entriesLeft : 0) + plan.durationValue;
         set.endDate = untilDate || (months ? monthsEnd(base, months) : addDays(todayStr(), 365));
       } else {
-        set.endDate = untilDate || (months ? monthsEnd(base, months) : addDays(base, plan.durationValue - 1));
+        set.endDate = untilDate || monthsEnd(base, months || planMonths(plan));
       }
       if (months && !untilDate) set.months = months;
       await d.collection('gym_members').updateOne({ _id: m._id }, { $set: set });
@@ -887,7 +892,7 @@ module.exports = function registerGym(app, deps) {
   function membershipEnd(plan, startStr, months, endDate) {
     if (endDate) return endDate;
     if (months) return monthsEnd(startStr, months);
-    return plan.durationType === 'entries' ? addDays(startStr, 365) : addDays(startStr, plan.durationValue - 1);
+    return plan.durationType === 'entries' ? addDays(startStr, 365) : monthsEnd(startStr, planMonths(plan));
   }
   const signupUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-signup.html?t=${token}`;
 

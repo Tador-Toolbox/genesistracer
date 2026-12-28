@@ -495,7 +495,14 @@ const monthOptions = (sel) => Array.from({ length: 12 }, (_, i) => i + 1).map(n 
 function defaultMonths(p) {
   if (!p) return 1;
   if (p.durationType === 'entries') return 12;
-  return Math.min(12, Math.max(1, Math.round(p.durationValue / 30)));
+  if (p.durationType === 'days') return Math.min(12, Math.max(1, Math.round(p.durationValue / 30))); // plans saved before 2.3.0
+  return 1; // monthly
+}
+// Plans table "משך" column. Old 'days' plans show as months (30 days = חודשי).
+function planDurLabel(p) {
+  if (p.durationType === 'entries') return p.durationValue + ' כניסות';
+  const n = defaultMonths(p);
+  return n === 1 ? 'חודשי' : n + ' חודשים';
 }
 // Same rule as the server: start + N months - 1 day (clamped to month end).
 function monthsEndISO(start, months) {
@@ -751,7 +758,7 @@ async function deleteFlow(m) {
 async function viewPlans() {
   const plans = await getPlans(true);
   const doorName = (mac) => ((GYM && GYM.panels) || []).find(p => p.mac === mac)?.label || mac;
-  const rows = plans.map(p => `<tr><td class="name">${esc(p.name)}</td><td>${p.days.length === 7 ? 'א-ש' : p.days.map(d => DAYS[d]).join(',')}</td><td>${p.start}-${p.end}</td><td>${p.durationType === 'entries' ? p.durationValue + ' כניסות' : p.durationValue + ' יום'}</td><td>${p.doors.length ? p.doors.map(d => esc(doorName(d))).join(', ') : 'כל הדלתות'}</td><td>${p.members}</td><td><button class="btn" data-edit="${p.id}">עריכה</button></td></tr>`).join('');
+  const rows = plans.map(p => `<tr><td class="name">${esc(p.name)}</td><td>${p.days.length === 7 ? 'א-ש' : p.days.map(d => DAYS[d]).join(',')}</td><td>${p.start}-${p.end}</td><td>${planDurLabel(p)}</td><td>${p.doors.length ? p.doors.map(d => esc(doorName(d))).join(', ') : 'כל הדלתות'}</td><td>${p.members}</td><td><button class="btn" data-edit="${p.id}">עריכה</button></td></tr>`).join('');
   after(() => {
     document.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => fillPlanForm(plans.find(p => p.id === b.dataset.edit))));
     fillPlanForm(null);
@@ -762,18 +769,26 @@ async function viewPlans() {
 }
 function fillPlanForm(p) {
   const f = $('#planForm'); if (!f) return;
-  const v = p || { name: '', days: [0, 1, 2, 3, 4, 5, 6], start: '06:00', end: '23:00', durationType: 'days', durationValue: 30, doors: [], price: '' };
+  const v = p || { name: '', days: [0, 1, 2, 3, 4, 5, 6], start: '06:00', end: '23:00', durationType: 'monthly', durationValue: 1, doors: [], price: '' };
+  const isEntries = v.durationType === 'entries';
   const doors = (GYM && GYM.panels) || [];
   f.innerHTML = `<h2>${p ? 'עריכת מסלול' : 'מסלול חדש'}</h2>
     <label class="f">שם המסלול<input class="in" id="plName" value="${esc(v.name)}" placeholder="למשל: בוקר בלבד"></label>
     <fieldset style="border:none;margin:0;padding:0"><legend class="small" style="padding:0;margin-bottom:4px">ימים מותרים</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${DAYS.map((d, i) => `<label class="check"><input type="checkbox" class="plDay" value="${i}" ${v.days.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
     <div class="two"><label class="f">משעה<input class="in" type="time" id="plStart" value="${v.start}"></label><label class="f">עד שעה<input class="in" type="time" id="plEnd" value="${v.end}"></label></div>
-    <div class="two"><label class="f">סוג משך<select class="in" id="plType"><option value="days" ${v.durationType === 'days' ? 'selected' : ''}>ימים</option><option value="entries" ${v.durationType === 'entries' ? 'selected' : ''}>מספר כניסות</option></select></label><label class="f">כמות<input class="in" type="number" min="1" id="plVal" value="${v.durationValue}"></label></div>
+    <div class="two"><label class="f">סוג מסלול<select class="in" id="plType"><option value="monthly" ${!isEntries ? 'selected' : ''}>חודשי</option><option value="entries" ${isEntries ? 'selected' : ''}>כרטיסייה (מספר כניסות)</option></select></label><label class="f" id="plValWrap" ${isEntries ? '' : 'style="display:none"'}>מספר כניסות<input class="in" type="number" min="1" id="plVal" value="${isEntries ? v.durationValue : 10}"></label></div>
+    <p class="small" style="margin:0" id="plTypeHint"></p>
     <label class="f">מחיר (לתיעוד)<input class="in" id="plPrice" value="${esc(v.price || '')}"></label>
     ${doors.length > 1 ? `<fieldset style="border:none;margin:0;padding:0"><legend class="small" style="padding:0;margin-bottom:4px">דלתות שהמסלול פותח (ריק = כולן)</legend><div style="display:flex;flex-wrap:wrap;gap:6px">${doors.map(d => `<label class="check"><input type="checkbox" class="plDoor" value="${esc(d.mac)}" ${v.doors.includes(d.mac) ? 'checked' : ''}>${esc(d.label)}</label>`).join('')}</div></fieldset>` : ''}
     <p class="small" style="margin:0">השעות והימים נכתבים לאמצעי הכניסה בפנל. למשל, מנוי "בוקר בלבד" שמגיע ב-18:00 לא ייכנס.</p>
     <div class="err" id="plErr" role="alert"></div>
     <div style="display:flex;gap:8px;justify-content:space-between">${p ? `<button class="btn danger" id="plDel">מחיקה</button>` : '<span></span>'}<span style="display:flex;gap:8px">${p ? '<button class="btn" id="plCancel">ביטול</button>' : ''}<button class="btn primary" id="plSave">${p ? 'עדכון מסלול' : 'יצירת מסלול חדש'}</button></span></div>`;
+  const typeHint = () => {
+    const ent = $('#plType').value === 'entries';
+    $('#plValWrap').style.display = ent ? '' : 'none';
+    $('#plTypeHint').textContent = ent ? 'כרטיסייה: המנוי נכנס עד שנגמרות הכניסות. למשל, 10 כניסות = 10 ביקורים.' : 'חודשי: המנוי בתוקף חודש שלם מתאריך ההתחלה. למשל, מי שמתחיל ב-15.1 בתוקף עד 14.2.';
+  };
+  $('#plType').addEventListener('change', typeHint); typeHint();
   $('#plSave').addEventListener('click', async () => {
     const body = { name: $('#plName').value, days: [...document.querySelectorAll('.plDay:checked')].map(x => +x.value), start: $('#plStart').value, end: $('#plEnd').value, durationType: $('#plType').value, durationValue: $('#plVal').value, price: $('#plPrice').value, doors: [...document.querySelectorAll('.plDoor:checked')].map(x => x.value) };
     try { await api('/api/gym/plans' + (p ? '/' + p.id : ''), { method: p ? 'PUT' : 'POST', body }); toast(p ? 'המסלול עודכן' : 'המסלול נוצר'); route(); }
