@@ -1137,6 +1137,17 @@ module.exports = function registerGym(app, deps) {
   // Portal texts the manager can edit from manager-v2 (settings key 'gymTexts'); empty → default.
   const GYM_TEXT_DEFAULTS = {
     statsNoExitTitle: 'נדרש פנל יציאה',
+    // Dashboard guest card + the keypad codes page.
+    dashGuestTitle: 'כניסת אורח',
+    dashGuestButton: 'אורח חדש',
+    dashGuestNote: 'קוד חד פעמי לאורח או לאימון ניסיון. הקוד עובד רק בתאריך ובשעות שנבחרו.',
+    dashGuestEmpty: 'אין קודי אורח פעילים כרגע.',
+    dashGuestAll: 'לכל האורחים',
+    codesNav: 'קודי כניסה לקודן',
+    codesTitle: 'קודי כניסה לקודן',
+    codesIntro: 'קודים קבועים לכל הדלתות, למשל לצוות או לניקיון. מקלידים אותם בקודן של הדלת.',
+    codesButton: 'קוד חדש',
+    codesEmpty: 'אין קודי כניסה קבועים.',
     logKeepNote: 'יומן הכניסות נשמר {period} אחורה. כניסות ישנות יותר נמחקות אוטומטית. לשמירה לתקופה ארוכה יותר, פנו לתדאור.',
     statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדאור.',
     // Self-signup page (gym-signup.html) + the WhatsApp message. Placeholders: {gym} {name} {link} {days}.
@@ -1166,6 +1177,10 @@ module.exports = function registerGym(app, deps) {
     Object.keys(GYM_TEXT_DEFAULTS).forEach(k => { out[k] = (typeof saved[k] === 'string' && saved[k].trim()) ? saved[k] : GYM_TEXT_DEFAULTS[k]; });
     return out;
   }
+  app.get('/api/gym/texts', gymAuth, async (req, res) => {
+    try { res.json({ success: true, texts: await gymTexts() }); }
+    catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
   app.get('/api/gym/occupancy', gymAuth, async (req, res) => {
     try { res.json({ success: true, ...(await occupancy(req.gym._id)), hasExitDoor: (req.gym.panels || []).some(p => p.direction === 'out'), texts: await gymTexts() }); }
     catch (e) { res.status(500).json({ success: false, error: e.message }); }

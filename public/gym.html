@@ -113,6 +113,7 @@ td .name{font-weight:500}
     <button class="nav" data-go="dashboard"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>לוח בקרה</button>
     <button class="nav" data-go="members"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 4a4 4 0 0 1 0 8"/><path d="M22 21c0-3-1.5-5-4-5.6"/></svg>מנויים</button>
     <button class="nav" data-go="guests"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M19 8v6M16 11h6"/></svg>אורחים</button>
+    <button class="nav" data-go="codes"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M12 19h.01"/></svg><span id="navCodes">קודי כניסה לקודן</span></button>
     <button class="nav" data-go="plans"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>מסלולים</button>
     <button class="nav" data-go="log"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>יומן כניסות</button>
     <button class="nav" data-go="stats"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg>סטטיסטיקה</button>
@@ -233,9 +234,17 @@ $('#loginForm').addEventListener('submit', async (e) => {
 });
 $('#logoutBtn').addEventListener('click', async () => { try { await api('/api/gym/logout', { method: 'POST' }); } catch (e) {} logoutLocal(); });
 
-function startApp() {
+// Texts the manager edits in manager-v2 (gymTexts); loaded once when the app opens.
+let TX = {};
+async function loadTexts() {
+  try { TX = (await api('/api/gym/texts')).texts || {}; } catch (e) { TX = {}; }
+  if (TX.codesNav) $('#navCodes').textContent = TX.codesNav;
+}
+const tx = (k, def) => (TX[k] || def);
+async function startApp() {
   $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden');
   $('#gymName').textContent = GYM ? GYM.name : '';
+  await loadTexts();
   route();
 }
 
@@ -251,7 +260,7 @@ async function route() {
   const main = $('#main');
   main.innerHTML = '<div class="empty">טוען…</div>';
   setNav(key === 'member' ? 'members' : key);
-  const views = { guests: viewGuests, dashboard: viewDashboard, members: viewMembers, member: viewMember, plans: viewPlans, log: viewLog, stats: viewStats, settings: viewSettings };
+  const views = { codes: viewCodes, guests: viewGuests, dashboard: viewDashboard, members: viewMembers, member: viewMember, plans: viewPlans, log: viewLog, stats: viewStats, settings: viewSettings };
   try { const html = await (views[key] || viewDashboard)(arg, run); if (run === routeRun && typeof html === 'string') main.innerHTML = html; }
   catch (e) { if (run === routeRun) main.innerHTML = `<div class="card"><div class="err">${esc(e.message)}</div></div>`; }
   if (run === routeRun && afterRender) { const f = afterRender; afterRender = null; f(); }
@@ -275,7 +284,8 @@ async function viewDashboard() {
     $('#syncBtn') && $('#syncBtn').addEventListener('click', () => syncEntries($('#syncBtn')));
     $('#guestBtn') && $('#guestBtn').addEventListener('click', guestFlow);
     $('#doorCheck') && $('#doorCheck').addEventListener('click', checkDoors);
-    loadDoorCodes();
+    $('#dgNew') && $('#dgNew').addEventListener('click', guestFlow);
+    loadGuestCard();
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openDoor(b.dataset.open, b.dataset.label)));
   });
   const today = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -295,15 +305,42 @@ async function viewDashboard() {
         ${insideCard}
         <section class="card"><h2 style="margin-bottom:8px">פגי תוקף השבוע</h2>${exp}${c.expiring > j.expiring.length ? `<a href="#members" style="font-size:14px;text-decoration:underline">כל ${c.expiring} המנויים</a>` : ''}</section>
         <section class="card"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="doorCheck">בדיקת חיבור</button></div>${doors}</section>
-        <section class="card" id="doorCodesCard"><div class="sec-head"><h2>קודי כניסה לקודן</h2></div><div class="small">טוען…</div></section>
+        <section class="card"><div class="sec-head"><h2>${esc(tx('dashGuestTitle', 'כניסת אורח'))}</h2><button class="btn primary" id="dgNew">${esc(tx('dashGuestButton', 'אורח חדש'))}</button></div>
+          <div id="guestCardList"><div class="small">טוען…</div></div>
+          <p class="small" style="margin:10px 0 0">${esc(tx('dashGuestNote', ''))} <a href="#guests" style="text-decoration:underline">${esc(tx('dashGuestAll', 'לכל האורחים'))}</a></p></section>
       </div>
     </div>`;
 }
-// ---------- 🔢 fixed door codes: up to 5 codes typed on the door keypad, created on every door ----------
+// ---------- 🎟️ dashboard guest card: active one-time guest codes, WhatsApp + cancel ----------
+async function loadGuestCard() {
+  const host = $('#guestCardList'); if (!host) return;
+  let list = [];
+  try { list = ((await api('/api/gym/guests')).guests || []).filter(g => g.status === 'active' || g.status === 'active_used'); }
+  catch (e) { host.innerHTML = `<div class="small">${esc(e.message)}</div>`; return; }
+  if (!$('#guestCardList')) return;
+  host.innerHTML = list.length ? list.map(g => `<div class="list-row"><div><div class="name">${esc(g.name)} · <span dir="ltr" style="font-family:monospace;font-size:16px;letter-spacing:2px">${esc(g.pin)}</span></div>
+      <div class="small">${esc(fmtDate(g.date))} · ${esc(g.start)}-${esc(g.end)} · ${g.oneTime ? 'כניסה אחת' : 'ללא הגבלה'}${g.status === 'active_used' ? ' · נכנס' : ''}</div></div>
+      <span style="display:flex;gap:6px"><button class="btn" data-gwa="${esc(g.id)}">ווטסאפ</button><button class="btn danger" data-gcancel="${esc(g.id)}">ביטול</button></span></div>`).join('')
+    : `<div class="empty">${esc(tx('dashGuestEmpty', 'אין קודי אורח פעילים כרגע.'))}</div>`;
+  host.querySelectorAll('[data-gwa]').forEach(b => b.addEventListener('click', () => { const g = list.find(x => x.id === b.dataset.gwa); window.open(guestWaLink(g), '_blank', 'noopener'); }));
+  host.querySelectorAll('[data-gcancel]').forEach(b => b.addEventListener('click', async () => {
+    const g = list.find(x => x.id === b.dataset.gcancel);
+    if (!await confirmBox(`לבטל את הקוד של ${g.name}?`, 'ביטול קוד', true)) return;
+    try { await withBusy('מבטל את הקוד', () => api('/api/gym/guests/' + g.id, { method: 'DELETE' }), PANEL_STEPS); toast('הקוד בוטל'); } catch (e) { toast(e.message); }
+    loadGuestCard();
+  }));
+}
+
+// ---------- 🔢 fixed door codes: up to 5 codes typed on the door keypad, created on every door (own page in the menu) ----------
+async function viewCodes() {
+  after(loadDoorCodes);
+  return header(tx('codesTitle', 'קודי כניסה לקודן'), esc(tx('codesIntro', '')))
+    + `<section class="card" id="doorCodesCard" style="max-width:720px"><div class="small">טוען…</div></section>`;
+}
 let DOOR_CODES = { codes: [], max: 5 };
 async function loadDoorCodes() {
   const host = $('#doorCodesCard'); if (!host) return;
-  try { DOOR_CODES = await api('/api/gym/door-codes'); } catch (e) { host.innerHTML = `<h2>קודי כניסה לקודן</h2><div class="small">${esc(e.message)}</div>`; return; }
+  try { DOOR_CODES = await api('/api/gym/door-codes'); } catch (e) { host.innerHTML = `<div class="small">${esc(e.message)}</div>`; return; }
   const list = DOOR_CODES.codes || [], full = list.length >= (DOOR_CODES.max || 5);
   const row = (c) => {
     const bad = c.doors.filter(d => !d.ok);
@@ -312,9 +349,9 @@ async function loadDoorCodes() {
     return `<div class="list-row"><div><div class="name">${esc(c.name)} · <span dir="ltr" style="font-family:monospace;font-size:16px;letter-spacing:2px">${esc(c.code)}</span></div><div class="small">${st}</div></div>
       <span style="display:flex;gap:6px"><button class="btn" data-dcedit="${esc(c.id)}">שינוי</button><button class="btn" data-dcdel="${esc(c.id)}">מחיקה</button></span></div>`;
   };
-  host.innerHTML = `<div class="sec-head"><h2>קודי כניסה לקודן</h2><button class="btn" id="dcNew" ${full ? 'disabled title="אפשר עד 5 קודים"' : ''}>קוד חדש</button></div>
-    ${list.length ? list.map(row).join('') : '<div class="empty">אין קודי כניסה קבועים.</div>'}
-    <p class="small" style="margin:10px 0 0">קוד קבוע לכל הדלתות, מקלידים אותו בקודן של הדלת. עד ${DOOR_CODES.max || 5} קודים (${list.length}/${DOOR_CODES.max || 5}).</p>`;
+  host.innerHTML = `<div class="sec-head"><h2>${list.length} מתוך ${DOOR_CODES.max || 5} קודים</h2><button class="btn primary" id="dcNew" ${full ? 'disabled title="אפשר עד 5 קודים"' : ''}>${esc(tx('codesButton', 'קוד חדש'))}</button></div>
+    ${list.length ? list.map(row).join('') : `<div class="empty">${esc(tx('codesEmpty', 'אין קודי כניסה קבועים.'))}</div>`}
+`;
   $('#dcNew') && $('#dcNew').addEventListener('click', () => doorCodeForm());
   host.querySelectorAll('[data-dcedit]').forEach(b => b.addEventListener('click', () => doorCodeForm(list.find(c => c.id === b.dataset.dcedit))));
   host.querySelectorAll('[data-dcdel]').forEach(b => b.addEventListener('click', async () => {
@@ -902,7 +939,7 @@ function guestFlow() {
         ${bad.length ? `<div class="note">הקוד לא נוצר בחלק מהדלתות: ${esc(bad.map(x => x.error).join(' · '))}</div>` : ''}
         <div class="acts"><button class="btn" data-close>סגירה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(guestWaLink(g, r.gymName))}" target="_blank" rel="noopener">שליחה בווטסאפ</a></div>`,
         (bg2, close2) => bg2.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { if (location.hash === '#guests') route(); })));
-      if (location.hash === '#guests') route();
+      if (location.hash === '#guests') route(); else loadGuestCard();
     } catch (e) { toast(e.message); }
   }));
 }
