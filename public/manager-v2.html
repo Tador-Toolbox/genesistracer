@@ -1847,28 +1847,31 @@
         if (!j.gyms.length) { host.innerHTML = '<div style="color:var(--text-dim,#888);font-size:14px;">עדיין אין חדרי כושר.</div>'; return; }
         window._gyms = j.gyms;
         host.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;text-align:right">
-          <thead><tr style="color:var(--text-dim,#888);font-size:13px"><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שם</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">טלפון לכניסה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">סיסמה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">דלתות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">מנויים</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">כניסה אחרונה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)"></th></tr></thead>
+          <thead><tr style="color:var(--text-dim,#888);font-size:13px"><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שם</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">טלפון לכניסה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">סיסמה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">דלתות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">מנויים</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שמירת יומן כניסות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">כניסה אחרונה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)"></th></tr></thead>
           <tbody>${j.gyms.map((g, i) => `<tr style="${g.disabled ? 'opacity:.55' : ''}">
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);font-weight:600">${gymEsc(g.name)}${g.disabled ? ' <span style="font-size:12px;color:#b00020">(מושבת)</span>' : ''}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap"><span dir="ltr">${gymEsc(g.loginPhone)}</span> <button onclick="v2GymPhone(${i})" title="שינוי הטלפון לכניסה" style="padding:2px 7px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-size:12px;color:inherit">✏️</button></td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)" dir="ltr">${gymEsc(g.plainPassword)}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.panels.map(p => `${gymEsc(p.label)} <span dir="ltr" style="font-size:12px;color:var(--text-dim,#888)">${gymEsc(p.mac)}</span> <button onclick="v2GymDir(${i}, '${gymEsc(p.mac)}')" title="החלפת כיוון הדלת" style="padding:1px 8px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:10px;cursor:pointer;font-family:inherit;font-size:11px;color:inherit">${p.direction === 'out' ? '⬅ יציאה' : '➡ כניסה'}</button>${p.nexhome ? ' <span style="font-size:12px;color:#0B5C3B;font-weight:600">☁️ NexHome ✓</span>' : ''}`).join('<br>') || '-'}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.members}</td>
+            <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap"><select onchange="v2GymLogDays(${i}, this)" title="כמה זמן נשמר יומן הכניסות של חדר הכושר" style="padding:4px 6px;border:1px solid var(--border,#d0d5dd);border-radius:6px;font-family:inherit;font-size:13px;background:transparent;color:inherit">${(j.logDaysOptions || []).map(o => `<option value="${o.days}" ${o.days === g.logDays ? 'selected' : ''}>${gymEsc(o.label)}</option>`).join('')}</select>${g.log ? `<div style="font-size:12px;color:var(--text-dim,#888);margin-top:3px">${g.log.total} רשומות${g.log.old ? ` · <span style="color:#b00020">${g.log.old} ישנות יימחקו בלילה</span>` : ''}</div>` : ''}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.lastLogin ? new Date(g.lastLogin).toLocaleString('he-IL') : '-'}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap">
               ${g.panels.length && g.panels.some(p => !p.nexhome) ? `<button onclick="v2GymNexhome(${i}, this)" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">☁️ NexHome</button>` : ''}
               <button onclick="v2GymAddDoor(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">➕ דלת</button>
               <button onclick="v2GymReset(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">סיסמה חדשה</button>
               <button onclick="v2GymToggle(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">${g.disabled ? 'הפעל' : 'השבת'}</button>
-            </td></tr>`).join('')}</tbody></table></div>`;
+            </td></tr>`).join('')}</tbody></table></div>
+          <div style="font-size:12px;color:var(--text-dim,#888);margin-top:8px">🧹 ניקוי יומן הכניסות רץ כל לילה בין ${(j.pruneHours || [3])[0]}:00 ל-${(j.pruneHours || [3, 8])[1]}:00. ${j.lastPrune ? `ניקוי אחרון: ${new Date(j.lastPrune.at).toLocaleString('he-IL')}, נמחקו ${j.lastPrune.deleted} רשומות.` : 'עדיין לא רץ ניקוי.'}</div>`;
       } catch (e) { host.textContent = 'שגיאה: ' + e.message; }
     }
     // Labels for the editable gym texts, grouped. Keys come from the server (GYM_TEXT_DEFAULTS).
     const GYM_TEXT_GROUPS = [
+      ['יומן כניסות', { logKeepNote: 'הודעה על משך שמירת היומן ({period} = התקופה שנבחרה לחדר הכושר)' }],
       ['מסך סטטיסטיקה כשאין פנל יציאה', { statsNoExitTitle: 'כותרת', statsNoExitBody: 'טקסט' }],
       ['דף הרשמה עצמית (קישור הרשמה)', { signupTitle: 'כותרת', signupIntro: 'הסבר מתחת לכותרת', signupPhoneLabel: 'תווית טלפון', signupFirstLabel: 'תווית שם פרטי', signupLastLabel: 'תווית שם משפחה', signupPhotoTitle: 'כותרת צילום', signupPhotoTips: 'הנחיות לצילום', signupPhotoButton: 'כפתור צילום', signupPhotoRetake: 'כפתור צילום מחדש', signupGallery: 'קישור בחירה מהגלריה', signupConsent: 'אישור שימוש בתמונה', signupButton: 'כפתור שליחה', signupDoneTitle: 'כותרת אחרי הרשמה', signupDoneBody: 'טקסט אחרי הרשמה', signupPhotoPending: 'תוספת כשהפנל לא היה מחובר', signupInvalid: 'קישור לא בתוקף / כבר נוצל', signupWhatsapp: 'הודעת ווטסאפ עם הקישור' }],
     ];
-    const GYM_TEXT_LONG = ['statsNoExitBody', 'signupPhotoTips', 'signupConsent', 'signupPhotoPending', 'signupIntro', 'signupDoneBody', 'signupInvalid', 'signupWhatsapp'];
+    const GYM_TEXT_LONG = ['logKeepNote', 'statsNoExitBody', 'signupPhotoTips', 'signupConsent', 'signupPhotoPending', 'signupIntro', 'signupDoneBody', 'signupInvalid', 'signupWhatsapp'];
     async function v2LoadGymTexts() {
       try {
         const j = await gymPost('/api/manager/gyms/texts', {});
@@ -2294,6 +2297,14 @@
       const g = window._gyms[i];
       if (!confirm(`ליצור סיסמה חדשה ל-${g.name}? המשתמשים המחוברים ינותקו.`)) return;
       try { const j = await gymPost('/api/manager/gyms/update', { id: g.id, resetPassword: true }); alert('הסיסמה החדשה: ' + j.password); v2LoadGyms(); } catch (e) { alert(e.message); }
+    }
+    // How long a gym's entry log is kept (default one month). Shorter = older entries are deleted at the next nightly cleanup.
+    async function v2GymLogDays(i, sel) {
+      const g = window._gyms[i];
+      const days = Number(sel.value);
+      const label = sel.options[sel.selectedIndex].text;
+      if (days < g.logDays && !confirm(`לקצר את שמירת היומן של ${g.name} ל-${label}?\nכניסות ישנות יותר יימחקו בניקוי הלילה.`)) { sel.value = g.logDays; return; }
+      try { await gymPost('/api/manager/gyms/update', { id: g.id, logDays: days }); v2LoadGyms(); } catch (e) { alert(e.message); sel.value = g.logDays; }
     }
     async function v2GymToggle(i) {
       const g = window._gyms[i];

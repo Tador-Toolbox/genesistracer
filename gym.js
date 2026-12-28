@@ -80,6 +80,16 @@ module.exports = function registerGym(app, deps) {
     return t.toISOString().slice(0, 10);
   }
 
+  // ---------- entry log retention (2.5.0) ----------
+  // Each gym keeps its entry log (gym_entries) for logDays; older entries are deleted every night.
+  // Default one month. Example: logDays 30 → on Dec 28 the oldest entry kept is from Nov 28.
+  const LOG_DAYS_DEFAULT = 30;
+  const LOG_DAYS_OPTIONS = [30, 60, 90, 182, 365, 730];
+  const LOG_PERIOD_HE = { 30: 'חודש', 60: 'חודשיים', 90: '3 חודשים', 182: 'חצי שנה', 365: 'שנה', 730: 'שנתיים' };
+  const logDaysOf = (g) => (LOG_DAYS_OPTIONS.includes(g && g.logDays) ? g.logDays : LOG_DAYS_DEFAULT);
+  const logCutoff = (g) => new Date(Date.now() - logDaysOf(g) * 86400000);
+  const logPeriodHe = (days) => LOG_PERIOD_HE[days] || `${days} ימים`;
+
   // Effective status of a member, computed (never stored as truth).
   function memberStatus(m) {
     const today = todayStr();
@@ -1069,6 +1079,7 @@ module.exports = function registerGym(app, deps) {
     const members = await d.collection('gym_members').find({ gymId }).project({ firstName: 1, lastName: 1 }).toArray();
     const byName = Object.fromEntries(members.map(m => [`${m.firstName} ${m.lastName}`.trim(), m._id]));
     const out = [];
+    const cutoffMs = logCutoff(gym).getTime();
     for (const p of (gym.panels || [])) {
       const r = { mac: p.mac, label: p.label, added: 0 };
       try {
@@ -1079,6 +1090,7 @@ module.exports = function registerGym(app, deps) {
         for (const rec of list) {
           const t = Number(rec.unlock_time || rec.time || rec.create_time || 0);
           if (!t) continue;
+          if (t < cutoffMs) continue; // older than this gym's keep time: the nightly cleanup would delete it anyway
           // Panel unlock record fields (same as the installer panel-history route): access_label, access_type
           // (face | card | password), access_content, relay, unlock_time (ms), status (success | failure).
           const name = String(rec.access_label || rec.label || rec.name || '').trim();
@@ -1125,6 +1137,7 @@ module.exports = function registerGym(app, deps) {
   // Portal texts the manager can edit from manager-v2 (settings key 'gymTexts'); empty → default.
   const GYM_TEXT_DEFAULTS = {
     statsNoExitTitle: 'נדרש פנל יציאה',
+    logKeepNote: 'יומן הכניסות נשמר {period} אחורה. כניסות ישנות יותר נמחקות אוטומטית. לשמירה לתקופה ארוכה יותר, פנו לתדאור.',
     statsNoExitBody: 'כדי לדעת מי נמצא עכשיו בחדר הכושר צריך שני פנלים: פנל אחד בכניסה ופנל אחד ביציאה. כרגע מוגדר רק פנל בכניסה. כדי להוסיף פנל ביציאה, פנו לתדאור.',
     // Self-signup page (gym-signup.html) + the WhatsApp message. Placeholders: {gym} {name} {link} {days}.
     signupTitle: 'הרשמה ל{gym}',
@@ -1167,6 +1180,36 @@ module.exports = function registerGym(app, deps) {
     } catch (e) { /* db not ready */ }
   }, 3 * 60 * 1000).unref();
 
+  // Nightly cleanup: delete each gym's entries older than its keep time (logDays, default 30).
+  // Runs once a day between 03:00 and 07:59 Israel time; the last run is kept in settings 'gymLogPrune'
+  // so a restart doesn't run it twice. Read the last result in the manager gyms list.
+  async function pruneGymEntries() {
+    const d = await database();
+    const gyms = await d.collection('gyms').find({}).project({ name: 1, logDays: 1 }).toArray();
+    const perGym = [];
+    let deleted = 0;
+    for (const g of gyms) {
+      const r = await d.collection('gym_entries').deleteMany({ gymId: g._id, time: { $lt: logCutoff(g) } });
+      deleted += r.deletedCount;
+      if (r.deletedCount) perGym.push({ gym: g.name, days: logDaysOf(g), deleted: r.deletedCount });
+    }
+    const value = { day: todayStr(), at: new Date(), deleted, gyms: perGym };
+    await d.collection('settings').updateOne({ key: 'gymLogPrune' }, { $set: { key: 'gymLogPrune', value } }, { upsert: true });
+    dbg(null, 'log_prune', value);
+    return value;
+  }
+  const PRUNE_FROM_HOUR = 3, PRUNE_TO_HOUR = 8;
+  setInterval(async () => {
+    try {
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+      if (hour < PRUNE_FROM_HOUR || hour >= PRUNE_TO_HOUR) return;
+      const d = await database();
+      const last = await d.collection('settings').findOne({ key: 'gymLogPrune' });
+      if (last && last.value && last.value.day === todayStr()) return;
+      await pruneGymEntries();
+    } catch (e) { dbg(null, 'log_prune_error', { error: e.message }); }
+  }, 20 * 60 * 1000).unref();
+
   app.get('/api/gym/entries', gymAuth, async (req, res) => {
     try {
       const d = await database();
@@ -1195,6 +1238,8 @@ module.exports = function registerGym(app, deps) {
         totals: { attempts: all.length, granted: all.filter(e => e.result === 'granted').length, denied: all.filter(e => e.result === 'denied').length, peakHour: peak ? `${peak[0]}:00` : null },
         entries: rows.map(e => ({ ...publicEntry(e), planName: e.memberId ? planOf[String(e.memberId)] || '' : '' })),
         lastSync: req.gym.lastEntrySync || null,
+        keepDays: logDaysOf(req.gym), keepFrom: logCutoff(req.gym),
+        keepNote: (await gymTexts()).logKeepNote.split('{period}').join(logPeriodHe(logDaysOf(req.gym))),
       });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
@@ -1507,7 +1552,18 @@ module.exports = function registerGym(app, deps) {
     const gyms = await d.collection('gyms').find({}).sort({ createdAt: -1 }).toArray();
     const counts = await d.collection('gym_members').aggregate([{ $group: { _id: '$gymId', n: { $sum: 1 } } }]).toArray();
     const cm = Object.fromEntries(counts.map(c => [String(c._id), c.n]));
-    res.json({ success: true, gyms: gyms.map(g => ({ id: String(g._id), name: g.name, address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null })) });
+    // Entry log size per gym: total + how many are older than the gym's keep time (deleted at the next nightly cleanup).
+    const logs = {};
+    for (const g of gyms) {
+      const coll = d.collection('gym_entries');
+      logs[String(g._id)] = { total: await coll.countDocuments({ gymId: g._id }), old: await coll.countDocuments({ gymId: g._id, time: { $lt: logCutoff(g) } }) };
+    }
+    const prune = await d.collection('settings').findOne({ key: 'gymLogPrune' });
+    res.json({
+      success: true, logDaysOptions: LOG_DAYS_OPTIONS.map(v => ({ days: v, label: logPeriodHe(v) })), logDaysDefault: LOG_DAYS_DEFAULT,
+      lastPrune: (prune && prune.value) || null, pruneHours: [PRUNE_FROM_HOUR, PRUNE_TO_HOUR],
+      gyms: gyms.map(g => ({ id: String(g._id), name: g.name, address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null, logDays: logDaysOf(g), log: logs[String(g._id)] })),
+    });
   });
 
   app.post('/api/manager/gyms/create', async (req, res) => {
@@ -1544,6 +1600,11 @@ module.exports = function registerGym(app, deps) {
       const set = {};
       if (req.body.name !== undefined) set.name = String(req.body.name).trim().slice(0, 80);
       if (req.body.disabled !== undefined) set.disabled = !!req.body.disabled;
+      if (req.body.logDays !== undefined) {
+        const n = Number(req.body.logDays);
+        if (!LOG_DAYS_OPTIONS.includes(n)) return res.status(400).json({ success: false, error: 'משך שמירה לא תקין' });
+        set.logDays = n;
+      }
       if (Array.isArray(req.body.panels)) {
         const cur = await d.collection('gyms').findOne({ _id: id });
         const flag = Object.fromEntries(((cur && cur.panels) || []).map(p => [p.mac, p.nexhome]));

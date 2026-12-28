@@ -811,6 +811,8 @@ async function viewLog() {
   const tot = (k, v) => `<div class="card" style="padding:14px 18px"><div class="small">${k}</div><div style="font-size:26px;font-weight:700;line-height:1.25">${v}</div></div>`;
   const rows = j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${e.memberId ? `<a href="#member/${e.memberId}">${esc(e.name)}</a>` : esc(e.name || 'לא מזוהה')}</td><td>${esc(e.planName || '-')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction)}</td></tr>`).join('');
   const pages = Math.max(1, Math.ceil(j.total / j.pageSize));
+  // Oldest date still kept (Israel time), e.g. keep 30 days on Dec 28 → Nov 28.
+  const keepMin = j.keepFrom ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(j.keepFrom)) : '';
   after(() => {
     const upd = () => { Object.assign(logState, { from: $('#lgFrom').value, to: $('#lgTo').value, result: $('#lgRes').value, method: $('#lgMet').value, door: $('#lgDoor').value, page: 1 }); route(); };
     ['#lgFrom', '#lgTo', '#lgRes', '#lgMet', '#lgDoor'].forEach(s => $(s).addEventListener('change', upd));
@@ -822,13 +824,14 @@ async function viewLog() {
   });
   return header('יומן כניסות', `כל פתיחה שהפנל רשם, לפי מנוי${j.lastSync ? ` · עודכן ${fmtDT(j.lastSync)}` : ''}`, `<button class="btn primary" id="lgSync">עדכון מהפנל</button>`)
     + `<section aria-label="סינון" class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
-      <label class="f">מתאריך<input class="in" type="date" id="lgFrom" value="${logState.from}"></label>
-      <label class="f">עד תאריך<input class="in" type="date" id="lgTo" value="${logState.to}"></label>
+      <label class="f">מתאריך<input class="in" type="date" id="lgFrom" value="${logState.from}"${keepMin ? ` min="${keepMin}"` : ''}></label>
+      <label class="f">עד תאריך<input class="in" type="date" id="lgTo" value="${logState.to}"${keepMin ? ` min="${keepMin}"` : ''}></label>
       <label class="f">תוצאה${sel('lgRes', logState.result, [['all', 'הכל'], ['granted', 'אושר (נכנס/יצא)'], ['denied', 'נדחה']])}</label>
       <label class="f">אמצעי${sel('lgMet', logState.method, [['all', 'הכל'], ['face', 'פנים'], ['card', 'כרטיס'], ['pin', 'קוד'], ['remote', 'מרחוק']])}</label>
       <label class="f">דלת${sel('lgDoor', logState.door, [['all', 'כל הדלתות'], ...doors.map(d => [d.mac, esc(d.label)])])}</label>
       <label class="f" style="flex:1 1 200px">מנוי<input class="in" type="search" id="lgQ" placeholder="שם" value="${esc(logState.q)}"></label>
       <button class="btn" id="lgExport">ייצוא לאקסל</button></section>
+    ${j.keepNote ? `<div class="note info" style="white-space:pre-line">${esc(j.keepNote)}</div>` : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px">${tot('רשומות', j.totals.attempts)}${tot('אושרו', j.totals.granted)}${tot('נדחו', j.totals.denied)}${tot('שעת שיא', j.totals.peakHour || '-')}</div>
     <section class="card">${j.entries.length ? `<div class="tw"><table style="min-width:760px"><thead><tr><th>מועד</th><th>מנוי</th><th>מסלול</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">אין כניסות בטווח הזה. לחצו "עדכון מהפנל" כדי למשוך רשומות חדשות.</div>'}
     ${j.total > j.pageSize ? `<div class="pager"><span>עמוד ${j.page} מתוך ${pages}</span><span style="display:flex;gap:8px"><button class="btn" id="lgPrev" ${j.page <= 1 ? 'disabled' : ''}>הקודם</button><button class="btn" id="lgNext" ${j.page >= pages ? 'disabled' : ''}>הבא</button></span></div>` : ''}</section>`;
