@@ -263,8 +263,11 @@
 
   const qs = new URLSearchParams(location.hash.slice(1) || location.search);
   // Context can come from the URL (#mac=..&phone=..) or from localStorage set by the installer portal.
+  // A link with #code= (committee link / draft form) ALWAYS wins: the stored installer context is ignored,
+  // otherwise the page opened the last panel picked in this browser instead of the form behind the code.
+  const URL_CODE = (qs.get('code') || '').trim();
   let ctx = {};
-  try { ctx = JSON.parse(localStorage.getItem('residenterCtx') || '{}'); } catch(e){}
+  if (!URL_CODE) { try { ctx = JSON.parse(localStorage.getItem('residenterCtx') || '{}'); } catch(e){} }
   const MAC   = (qs.get('mac')   || ctx.mac   || '').replace(/[:\s-]/g,'').toUpperCase();
   const PHONE = (qs.get('phone') || ctx.phone || '').trim();
   const ADDR  = (qs.get('addr')  || ctx.addr  || '').trim();
