@@ -5567,14 +5567,37 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     // re-applies group names + building address; never deletes or renames existing contacts.
     function v2ResidentResend(mac) {
       if (!confirm('לשלוח שוב את רשימת הדיירים של ' + mac + ' לפנל?\n\n' +
-        '• דיירים שחסרים בפנל יתווספו\n• דיירים שכבר קיימים בפנל (לפי מספר דייר) לא ישתנו\n' +
-        '• שמות קבוצות וכתובת הבניין יעודכנו שוב\n• שום דייר לא יימחק מהפנל')) return;
+        '• בכל דירה שברשימה — הדיירים שבפנל יוחלפו בדיירים מהרשימה (לפני השליחה תראה בדיוק מי)\n' +
+        '• דירות שלא ברשימה, מסכים ודיירים חסומים לא ישתנו\n• שמות קבוצות וכתובת הבניין יעודכנו שוב')) return;
       v2ResidentStatus(mac, 'approved', true);
     }
     async function v2ResidentStatus(mac, status, skipConfirm) {
       if (!window.__mgr) { alert('יש להתחבר מחדש'); return; }
       const verb = status === 'approved' ? 'לאשר ולהעלות לפנל' : 'לדחות';
-      if (!skipConfirm && !confirm(verb + ' את רשימת הדיירים של ' + mac + '?')) return;
+      if (status === 'approved') {
+        // Read-only check of the panel first: which residents already there will be replaced.
+        v2Busy(true, 'בודק מה כבר קיים בפנל…');
+        let pv = null;
+        try {
+          pv = await fetch('/api/manager/resident-submissions/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mac, username: window.__mgr.username, password: window.__mgr.password }) }).then(r => r.json());
+        } catch (e) {}
+        v2Busy(false);
+        let txt = '';
+        if (pv && pv.success) {
+          if ((pv.replace || []).length) {
+            txt += '\n\n🔁 דיירים קיימים בפנל שיוחלפו (יימחקו מהפנל והחדשים יעלו במקומם):';
+            pv.replace.forEach(x => { txt += '\n• דירה ' + x.apartment + ': ' + x.old.map(o => o.name + ' (' + o.sip + ')').join(', ') + '  ←  ' + (x.new.map(n => n.name + ' (' + n.sip + ')').join(', ') || '—'); });
+          }
+          txt += '\n\n➕ חדשים שיעלו: ' + pv.create + (pv.unchanged ? ' · ללא שינוי (כבר בפנל בדיוק כך): ' + pv.unchanged : '');
+          if ((pv.conflicts || []).length) {
+            txt += '\n\n⚠ לא יועלו — מספר הדייר תפוס בפנל:';
+            pv.conflicts.forEach(c => { txt += '\n• ' + c.name + ' (דירה ' + c.apartment + ', ' + c.sip + ') — תפוס ע״י ' + (c.heldBy || 'ללא שם') + (c.heldApartment ? ' (דירה ' + c.heldApartment + ')' : ''); });
+          }
+        } else if (pv && pv.error) txt += '\n\n⚠ לא הצלחתי לבדוק את הפנל: ' + pv.error;
+        const destructive = pv && pv.success && (pv.replace || []).length;
+        if ((!skipConfirm || destructive) && !confirm(verb + ' את רשימת הדיירים של ' + mac + '?' + txt)) return;
+      } else if (!skipConfirm && !confirm(verb + ' את רשימת הדיירים של ' + mac + '?')) return;
       if (status === 'approved') v2Busy(true, 'מעלה לפנל… (עשוי לקחת כמה שניות)');
       try {
         const res = await fetch('/api/manager/resident-submissions/status', {
@@ -5589,7 +5612,10 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             const n = s ? ((s.apartmentsCount != null) ? s.apartmentsCount : new Set((s.residents || []).map(r => String((r && r.apartment) || '').trim()).filter(Boolean)).size) : 0;
             const p = d.push; let m = '✓ אושר.';
             if (p && !p.error) {
-              m += '\nהעלאה לפנל: ' + p.created + ' נוצרו, ' + p.skipped + ' כבר קיימים, ' + p.failed + ' נכשלו';
+              m += '\nהעלאה לפנל: ' + p.created + ' נוצרו' + (p.replaced ? ', ' + p.replaced + ' ישנים הוחלפו' : '') + (p.unchanged ? ', ' + p.unchanged + ' ללא שינוי' : '') + ', ' + p.failed + ' נכשלו';
+              (p.replacedList || []).forEach(x => { m += '\n🔁 דירה ' + x.apartment + ': הוסר ' + x.old.join(', '); });
+              (p.conflicts || []).forEach(c => { m += '\n⚠ ' + c.name + ' (' + c.sip + ') לא הועלה — המספר תפוס ע״י ' + (c.heldBy || 'ללא שם') + (c.heldApartment ? ' (דירה ' + c.heldApartment + ')' : ''); });
+              if (p.deleteError) m += '\n⚠ מחיקת הדיירים הישנים נכשלה — החדשים בדירות האלה לא הועלו, אפשר לנסות שוב.';
               if (p.groupsNamed) m += ', ' + p.groupsNamed + ' קבוצות דירה נוצרו';
               if (p.entryCode) m += p.entryCode.ok ? (p.entryCode.already ? '\n🔢 קוד הכניסה כבר קיים בפנל' : '\n🔢 קוד הכניסה הוגדר בפנל') : ('\n⚠ קוד הכניסה לא הוגדר: ' + (p.entryCode.error || ''));
               if (p.address) m += p.address.ok ? '\n📍 הכתובת עודכנה במסך הבית של הפנל' : '\n⚠ עדכון הכתובת בפנל נכשל';

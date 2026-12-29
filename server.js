@@ -1228,6 +1228,47 @@ async function applySwapToPanel(cleanMac, swap) {
 
 // Push an approved resident list to the panel's Contacts.
 // Dedupes by sip_number (so re-running won't duplicate), then names apartment groups.
+// Decide what an upload does to the panel's contact list (pure — also used for the preview before approving).
+// • Resident contacts = sip_account_id 2, not blocked (7777).
+// • Apartment that is in the list → its resident contacts on the panel are deleted and the list's residents created,
+//   except a contact that is EXACTLY the same (name + resident number + apartment) → left as is.
+// • A list resident whose resident number is held by a contact that stays (another apartment / not a resident)
+//   is NOT created (conflict) — numbers are what residents type in the app, so they never move silently.
+function planResidentsPush(contacts, residents) {
+  const isRes = c => String(c.sip_account_id) === '2' && !isBlockSip(c.sip_number);
+  const keyOf = (name, sip, apt) => String(name || '').trim().replace(/\s+/g, ' ') + '|' + String(sip) + '|' + prPad2(apt);
+  const listApts = new Set((residents || []).map(r => prPad2(r.apartment)).filter(Boolean));
+  const listKeys = new Set((residents || []).map(r => keyOf(((r.firstName || '') + ' ' + (r.lastName || '')).trim(), r.sip, r.apartment)));
+  const panelKeys = new Set();
+  const replaceByApt = {}; const deleteIds = [];
+  (contacts || []).forEach(c => {
+    if (!isRes(c)) return;
+    const apt = prPad2(c.call_number);
+    if (!listApts.has(apt)) return;
+    const k = keyOf(c.name, c.sip_number, c.call_number);
+    if (listKeys.has(k) && !panelKeys.has(k)) { panelKeys.add(k); return; }   // identical → keep
+    deleteIds.push(c.id);
+    (replaceByApt[apt] = replaceByApt[apt] || []).push({ id: c.id, name: c.name || '', sip: String(c.sip_number) });
+  });
+  const del = new Set(deleteIds.map(String));
+  const holders = {};
+  (contacts || []).forEach(c => { if (!del.has(String(c.id)) && c.sip_number != null && String(c.sip_number) !== '') holders[String(c.sip_number)] = c; });
+  const create = [], unchanged = [], conflicts = [];
+  (residents || []).forEach(r => {
+    const name = ((r.firstName || '') + ' ' + (r.lastName || '')).trim();
+    const k = keyOf(name, r.sip, r.apartment);
+    if (panelKeys.has(k)) { unchanged.push({ name, sip: String(r.sip), apartment: prPad2(r.apartment) }); return; }
+    const h = holders[String(r.sip)];
+    if (h) { conflicts.push({ name, sip: String(r.sip), apartment: prPad2(r.apartment), heldBy: h.name || '', heldApartment: prPad2(h.call_number) }); return; }
+    create.push(r); holders[String(r.sip)] = { name, call_number: r.apartment };
+  });
+  const replace = Object.keys(replaceByApt).sort().map(apt => ({
+    apartment: apt, old: replaceByApt[apt],
+    new: (residents || []).filter(r => prPad2(r.apartment) === apt).map(r => ({ name: ((r.firstName || '') + ' ' + (r.lastName || '')).trim(), sip: String(r.sip) })),
+  }));
+  return { replace, deleteIds, create, unchanged, conflicts };
+}
+
 async function pushResidentsToPanel(cleanMac, residents, groupNameBy, opts) {
   opts = opts || {};
   const groupNames = opts.groupNames || {};
@@ -1237,22 +1278,37 @@ async function pushResidentsToPanel(cleanMac, residents, groupNameBy, opts) {
   const [host, portStr] = panelAddress.split(':');
   const port = parseInt(portStr) || 80;
 
-  // Read existing contacts to dedupe by SIP
-  const existingSips = new Set();
+  // Read the panel's contacts. An apartment in the list REPLACES the residents already on the panel for that
+  // apartment (old contacts deleted, new ones created). Other apartments, screens/IP rows and blocked (7777) stay.
+  let contacts = null;
   try {
     const loginRes = await panelHttpPost(host, port, '/api/v1/accounts/tokens', { username: 'admin', password: '123456' });
     const token = loginRes && loginRes.data && loginRes.data.token;
-    if (token) { (await getAllPanelContacts(host, port, token)).forEach(c => existingSips.add(String(c.sip_number))); }
+    if (token) contacts = await getAllPanelContacts(host, port, token);
   } catch (e) {}
-
-  for (const r of (residents || [])) {
-    const name = ((r.firstName || '') + ' ' + (r.lastName || '')).trim();
-    const sip = String(r.sip);
-    if (existingSips.has(sip)) { rep.skipped++; continue; }
-    const contact = { name, sip_account_id: 2, call_number: prPad2(r.apartment), sip_number: sip, contact_group_id: 1, top: 'false', allow_unlock: 'true' };
-    const out = await panelCreateContactCurl(host, port, contact);
-    if (out.ok) { rep.created++; existingSips.add(sip); } else { rep.failed++; }
+  if (!contacts) { rep.error = 'לא הצלחתי לקרוא את אנשי הקשר מהפנל'; return rep; }
+  const plan = planResidentsPush(contacts, residents);
+  rep.plan = plan;
+  if (opts.dryRun) return rep;
+  rep.unchanged = plan.unchanged.length; rep.conflicts = plan.conflicts;
+  rep.replaced = 0; rep.replacedList = [];
+  let deleteOk = true;
+  if (plan.deleteIds.length) {
+    const del = await panelBatchDeleteCurl(host, port, plan.deleteIds);
+    deleteOk = del.ok;
+    if (del.ok) { rep.replaced = plan.deleteIds.length; rep.replacedList = plan.replace.map(x => ({ apartment: x.apartment, old: x.old.map(o => o.name + ' (' + o.sip + ')') })); }
+    else rep.deleteError = del.raw || del.error || 'batchdelete failed';
   }
+  const blockedApts = deleteOk ? new Set() : new Set(plan.replace.map(x => x.apartment));
+  for (const r of plan.create) {
+    const name = ((r.firstName || '') + ' ' + (r.lastName || '')).trim();
+    const apt = prPad2(r.apartment);
+    if (blockedApts.has(apt)) { rep.failed++; continue; }   // old contacts not removed → don't add a second set
+    const contact = { name, sip_account_id: 2, call_number: apt, sip_number: String(r.sip), contact_group_id: 1, top: 'false', allow_unlock: 'true' };
+    const out = await panelCreateContactCurl(host, port, contact);
+    if (out.ok) rep.created++; else rep.failed++;
+  }
+  rep.skipped = plan.unchanged.length + plan.conflicts.length;
 
   // Name the apartment groups (apartments with 2+ residents -> auto group call)
   try {
@@ -1340,6 +1396,23 @@ async function setPanelHomeText(host, port, text) {
 }
 
 // Manager: approve (pushes to the panel) / reject a submission
+// Read-only preview of what "⬆ אשר והעלה לפנל" will do on the panel (which existing contacts get replaced, conflicts).
+app.post('/api/manager/resident-submissions/preview', async (req, res) => {
+  const { mac, username, password } = req.body || {};
+  const adminUser = process.env.ADMIN_USER || 'admin';
+  if (username !== adminUser || password !== process.env.ADMIN_PASS) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const cleanMac = prCleanMac(mac);
+  if (!cleanMac) return res.status(400).json({ success: false, error: 'mac required' });
+  try {
+    const doc = await db.getPanelResidents(cleanMac);
+    const r = await pushResidentsToPanel(cleanMac, (doc && doc.residents) || [], doc && doc.groupNameBy, { dryRun: true });
+    if (r.error) return res.json({ success: false, error: r.error });
+    const p = r.plan;
+    res.json({ success: true, replace: p.replace.map(x => ({ apartment: x.apartment, old: x.old.map(o => ({ name: o.name, sip: o.sip })), new: x.new })),
+      create: p.create.length, unchanged: p.unchanged.length, conflicts: p.conflicts });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 app.post('/api/manager/resident-submissions/status', async (req, res) => {
   const { mac, status, username, password } = req.body || {};
   const adminUser = process.env.ADMIN_USER || 'admin';
@@ -1359,7 +1432,8 @@ app.post('/api/manager/resident-submissions/status', async (req, res) => {
       try {
         await db.addResidentHistory(prCleanMac(mac), {
           event: (push && !push.error) ? 'uploaded' : 'upload_failed', by: username,
-          created: push && push.created, skipped: push && push.skipped, failed: push && push.failed, error: push && push.error
+          created: push && push.created, skipped: push && push.skipped, failed: push && push.failed, error: push && push.error,
+          replaced: push && push.replaced, replacedList: push && push.replacedList, conflicts: push && push.conflicts
         });
       } catch (e) {}
     }
