@@ -5315,6 +5315,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       window.__drafts = {}; (d.drafts || []).forEach(x => { window.__drafts[x.id] = x; });
       const btn = (label, onclick, bg, color) => `<button onclick="${onclick}" style="padding:4px 10px;margin:2px;background:${bg};color:${color};border:none;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:700;">${label}</button>`;
       const fmt = t => { try { return new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      const fmtFull = t => { try { return new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
       const rows = (d.drafts || []).map(x => {
         const id = v2SecEsc(x.id);
         const isSales = String(x.createdBy || '').startsWith('sales:');
@@ -5336,7 +5337,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             + btn('✎ שם', `v2DraftRename('${id}')`, '#eef1f4', '#111')
             + btn('🗑', `v2DraftDelete('${id}')`, '#fee2e2', '#b91c1c');
         return `<tr>
-          <td style="padding:8px;"><b>${v2SecEsc(x.name)}</b>${x.buildingAddress ? `<div style="font-size:11px;color:var(--text-dim);">📍 ${v2SecEsc(x.buildingAddress)}</div>` : ''}</td>
+          <td style="padding:8px;"><b>${v2SecEsc(x.name)}</b>${x.buildingAddress ? `<div style="font-size:11px;color:var(--text-dim);">📍 ${v2SecEsc(x.buildingAddress)}</div>` : ''}${x.createdAt ? `<div style="font-size:11px;color:var(--text-dim);">📅 נפתח: ${fmtFull(x.createdAt)}</div>` : ''}</td>
           <td style="padding:8px;text-align:center;">${who}</td>
           <td style="padding:8px;text-align:center;font-weight:700;">${x.residentsCount}</td>
           <td style="padding:8px;text-align:center;font-weight:700;color:var(--accent);">${x.apartmentsCount}</td>
