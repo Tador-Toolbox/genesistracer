@@ -1344,6 +1344,10 @@ async function pushResidentsToPanel(cleanMac, residents, groupNameBy, opts) {
     catch (e) { rep.entryCode = { ok: false, error: e.message }; }
   }
 
+  // Turn off automatic discovery of indoor screens on the network ("discover_on_cloud": "disable").
+  try { rep.discover = await setPanelDiscoverOff(host, port); }
+  catch (e) { rep.discover = { ok: false, error: e.message }; }
+
   // Building address → panel home screen text (HAR: display/homepage, info.type customText).
   if (opts.buildingAddress) {
     try { rep.address = await setPanelHomeText(host, port, opts.buildingAddress); }
@@ -1374,6 +1378,34 @@ async function setPanelEntryCode(host, port, code) {
   const r = await panelHttpPostWithHeaders(host, port, '/api/v1/access', body, authHeaders);
   if (r && r.status === 'OK') return { ok: true };
   return { ok: false, error: String((r && r.error && (r.error.message || r.error)) || (r && r.status) || 'נכשל') };
+}
+
+// Panel setting: automatic discovery of screens on the network → off (HAR "192.168.1.57 discover on cloud off").
+// GET /api/v1/configurations/connection (+ serverinfo for server_mode) with Bearer, then POST the same fields the
+// panel's web page sends, with discover_on_cloud:'disable', through the tunnel without Authorization. Read back to verify.
+async function setPanelDiscoverOff(host, port) {
+  const loginRes = await panelHttpPost(host, port, '/api/v1/accounts/tokens', { username: 'admin', password: '123456' });
+  const token = loginRes && loginRes.data && loginRes.data.token;
+  if (!token) return { ok: false, error: 'login failed' };
+  const auth = { Authorization: 'Bearer ' + token };
+  const cur = await panelHttpGetWithHeaders(host, port, '/api/v1/configurations/connection', auth);
+  const c = cur && cur.data;
+  if (!c) return { ok: false, error: 'read failed' };
+  if (c.discover_on_cloud === 'disable') return { ok: true, already: true };
+  let serverMode = 'cloud';
+  try { const si = await panelHttpGetWithHeaders(host, port, '/api/v1/configurations/serverinfo', auth); if (si && si.data && si.data.server_mode) serverMode = si.data.server_mode; } catch (e) {}
+  const body = {
+    server_mode: serverMode, sys_name: c.sys_name || '', sys_addr: c.sys_addr || '', sys_callnum: c.sys_callnum || '',
+    target_ip: c.target_ip || '255.255.255.255', be_discover_type: Array.isArray(c.be_discover_type) ? c.be_discover_type : [],
+    discover_code_enable: c.discover_code_enable || 'disable', discover_on_cloud: 'disable',
+  };
+  const out = await panelPostJsonCurl(host, port, '/api/v1/configurations/connection', body);
+  if (!out.ok) return { ok: false, error: String(out.raw || 'POST failed').slice(0, 160) };
+  try {
+    const chk = await panelHttpGetWithHeaders(host, port, '/api/v1/configurations/connection', auth);
+    if (chk && chk.data && chk.data.discover_on_cloud !== 'disable') return { ok: false, error: 'panel did not keep the change' };
+  } catch (e) {}
+  return { ok: true };
 }
 
 // Write a custom text (the building address) on the panel's home screen.

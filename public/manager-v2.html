@@ -5634,7 +5634,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     function v2ResidentResend(mac) {
       if (!confirm('לשלוח שוב את רשימת הדיירים של ' + mac + ' לפנל?\n\n' +
         '• בכל דירה שברשימה — הדיירים שבפנל יוחלפו בדיירים מהרשימה (לפני השליחה תראה בדיוק מי)\n' +
-        '• דירות שלא ברשימה, מסכים ודיירים חסומים לא ישתנו\n• שמות קבוצות וכתובת הבניין יעודכנו שוב')) return;
+        '• דירות שלא ברשימה, מסכים ודיירים חסומים לא ישתנו\n• שמות קבוצות וכתובת הבניין יעודכנו שוב\n• זיהוי מסכים אוטומטי ברשת יכובה')) return;
       v2ResidentStatus(mac, 'approved', true);
     }
     async function v2ResidentStatus(mac, status, skipConfirm) {
@@ -5655,6 +5655,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
             txt += '\n\n🔁 דיירים קיימים בפנל שיוחלפו (יימחקו מהפנל והחדשים יעלו במקומם):';
             pv.replace.forEach(x => { txt += '\n• דירה ' + x.apartment + ': ' + x.old.map(o => o.name + ' (' + o.sip + ')').join(', ') + '  ←  ' + (x.new.map(n => n.name + ' (' + n.sip + ')').join(', ') || '—'); });
           }
+          txt += '\n\n🖥️ יכובה גם זיהוי מסכים אוטומטי ברשת.';
           txt += '\n\n➕ חדשים שיעלו: ' + pv.create + (pv.unchanged ? ' · ללא שינוי (כבר בפנל בדיוק כך): ' + pv.unchanged : '');
           if ((pv.conflicts || []).length) {
             txt += '\n\n⚠ לא יועלו — מספר הדייר תפוס בפנל:';
@@ -5685,6 +5686,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
               if (p.groupsNamed) m += ', ' + p.groupsNamed + ' קבוצות דירה נוצרו';
               if (p.entryCode) m += p.entryCode.ok ? (p.entryCode.already ? '\n🔢 קוד הכניסה כבר קיים בפנל' : '\n🔢 קוד הכניסה הוגדר בפנל') : ('\n⚠ קוד הכניסה לא הוגדר: ' + (p.entryCode.error || ''));
               if (p.address) m += p.address.ok ? '\n📍 הכתובת עודכנה במסך הבית של הפנל' : '\n⚠ עדכון הכתובת בפנל נכשל';
+              if (p.discover) m += p.discover.ok ? (p.discover.already ? '\n🖥️ זיהוי מסכים אוטומטי ברשת כבר כבוי' : '\n🖥️ זיהוי מסכים אוטומטי ברשת כובה') : ('\n⚠ כיבוי זיהוי מסכים אוטומטי נכשל: ' + (p.discover.error || ''));
             } else if (p && p.error) {
               m += '\n⚠ ההעלאה לפנל נכשלה: ' + p.error + '\nאפשר ללחוץ אישור שוב לניסיון נוסף.';
             }
