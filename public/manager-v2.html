@@ -5598,7 +5598,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
         const destructive = pv && pv.success && (pv.replace || []).length;
         if ((!skipConfirm || destructive) && !confirm(verb + ' את רשימת הדיירים של ' + mac + '?' + txt)) return;
       } else if (!skipConfirm && !confirm(verb + ' את רשימת הדיירים של ' + mac + '?')) return;
-      if (status === 'approved') v2Busy(true, 'מעלה לפנל… (עשוי לקחת כמה שניות)');
+      if (status === 'approved') v2Busy(true, 'מעלה לפנל... אנא המתין');
       try {
         const res = await fetch('/api/manager/resident-submissions/status', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
