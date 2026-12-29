@@ -169,6 +169,7 @@
     <label><input type="radio" name="grpby" value="office"> <span data-i18n="grp_office">🏢 משרד — ללא שם משפחה</span></label>
   </div>
   <div class="hint" id="officeHint" data-i18n="office_hint" style="display:none;margin:4px 2px 0;">מצב משרד: אין שם משפחה — מה שרשום בעמודה "שם" יופיע בפנל בדיוק כך (לדוגמה: דוד – מנכ״ל, הנהלת חשבונות). הקבוצה בפנל תיקרא "משרד 07".</div>
+  <div id="famPreview" style="display:none;margin:8px 2px 0;gap:14px;flex-wrap:wrap;align-items:flex-start;"></div>
   <div class="grpwarn" id="grpWarn"></div>
 
   <div class="actions">
@@ -347,11 +348,38 @@
     const on = groupBy()==='office', d = tr();
     const tbl = document.getElementById('rows').closest('table'); if (tbl) tbl.classList.toggle('office', on);
     const h = document.getElementById('officeHint'); if (h) h.style.display = on ? 'block' : 'none';
+    renderFamPreview();
     const th = document.getElementById('thFirst'); if (th) th.textContent = on ? d.th_name_office : d.th_first;
     document.querySelectorAll('#rows tr').forEach(tr=>{
       const f=tr.querySelector('.f-first'), l=tr.querySelector('.f-last');
       if (on && merge && l.value.trim()) { f.value = (f.value.trim() + ' ' + l.value.trim()).trim(); l.value = ''; }
       f.placeholder = on ? d.ph_name_office : d.ph_first;
+    });
+  }
+
+  // ── "לפי שם משפחה" example images: how the panel screen shows residents (one per apartment / several per apartment).
+  // Images + captions come from the manager (settings 'residenterTexts').
+  var RTX = null;
+  fetch('/api/residenter/texts').then(r=>r.json()).then(d=>{ if (d && d.success) { RTX = d.texts; renderFamPreview(); } }).catch(()=>{});
+  function renderFamPreview(){
+    const box = document.getElementById('famPreview'); if (!box) return;
+    const show = groupBy()==='family' && RTX;
+    box.style.display = show ? 'flex' : 'none';
+    if (!show) return;
+    const en = LANG==='en';
+    const items = [
+      { img: RTX.famSingleImg, cap: en ? RTX.famSingleCapEn : RTX.famSingleCapHe },
+      { img: RTX.famMultiImg,  cap: en ? RTX.famMultiCapEn  : RTX.famMultiCapHe },
+    ].filter(x => x.img);
+    box.innerHTML = '';
+    items.forEach(x => {
+      const f = document.createElement('figure');
+      f.style.cssText = 'margin:0;max-width:240px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;';
+      const im = document.createElement('img'); im.src = x.img; im.alt = ''; im.loading = 'lazy';
+      im.style.cssText = 'width:100%;border-radius:6px;display:block;';
+      const c = document.createElement('figcaption'); c.textContent = x.cap || '';
+      c.style.cssText = 'font-size:12px;color:#475569;margin-top:6px;line-height:1.4;';
+      f.appendChild(im); f.appendChild(c); box.appendChild(f);
     });
   }
 

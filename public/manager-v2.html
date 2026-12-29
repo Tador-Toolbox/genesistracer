@@ -1118,6 +1118,16 @@
         </div>
       </div>
 
+      <!-- Residenter: example images for "לפי שם משפחה" (editable) -->
+      <div class="card" data-screen="residents">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:10px;">
+          <h2 style="margin:0;">🖼️ תמונות דוגמה — "לפי שם משפחה"</h2>
+          <button onclick="v2SaveResTexts()" style="padding:6px 14px;background:#16a34a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;">💾 שמור</button>
+        </div>
+        <p style="font-size:12px;color:var(--text-dim);margin:0 0 12px;">מוצגות בטופס רשימת הדיירים כשבוחרים "לפי שם משפחה", כדי להראות איך הדיירים ייראו במסך הפנל. שדה ריק חוזר לברירת המחדל. תמונה 2 מוצגת רק כשיש לה תמונה.</p>
+        <div id="resTextsFields" style="display:flex;gap:16px;flex-wrap:wrap;">טוען…</div>
+      </div>
+
       <!-- Accounts: open a VoIPBell intercom account (eu1.voipbell.net) -->
       <div class="card" data-screen="accounts">
         <h2 style="margin:0 0 6px;">שלב 1 · 📞 פתיחת חשבון VoIPBell</h2>
@@ -5005,6 +5015,62 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       }
       v2LoadSwaps();
       v2LoadDrafts();
+      v2LoadResTexts();
+    }
+    // ── 🖼️ Residenter example images ("לפי שם משפחה") ──
+    const V2_RES_IMGS = [
+      { key: 'famSingle', title: 'תמונה 1 — דייר אחד בכל דירה' },
+      { key: 'famMulti', title: 'תמונה 2 — כמה דיירים באותה דירה' },
+    ];
+    async function v2LoadResTexts() {
+      const host = document.getElementById('resTextsFields'); if (!host) return;
+      let t = {};
+      try { const d = await fetch('/api/residenter/texts').then(r => r.json()); t = (d && d.texts) || {}; } catch (e) {}
+      const inp = 'width:100%;box-sizing:border-box;padding:7px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg-card);color:inherit;';
+      host.innerHTML = V2_RES_IMGS.map(x => `
+        <div style="flex:1;min-width:260px;border:1px solid var(--border);border-radius:10px;padding:10px;">
+          <b style="font-size:14px;">${x.title}</b>
+          <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start;">
+            <img id="rtPrev_${x.key}" alt="" style="width:110px;min-height:40px;border-radius:6px;border:1px solid var(--border);object-fit:contain;background:#0b1e4a;">
+            <div style="flex:1;">
+              <label style="font-size:12px;color:var(--text-dim);">קישור לתמונה</label>
+              <input id="rt_${x.key}Img" data-rt="${x.key}Img" style="${inp}" oninput="document.getElementById('rtPrev_${x.key}').src=this.value">
+              <label style="display:inline-block;margin-top:6px;padding:5px 10px;background:var(--accent);color:#fff;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;">⬆ העלה תמונה
+                <input type="file" accept="image/*" style="display:none;" onchange="v2ResImgUpload('${x.key}', this)"></label>
+              <button onclick="document.getElementById('rt_${x.key}Img').value='';document.getElementById('rtPrev_${x.key}').removeAttribute('src');" style="margin-top:6px;padding:5px 10px;background:#fee2e2;color:#b91c1c;border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;">הסר</button>
+            </div>
+          </div>
+          <label style="font-size:12px;color:var(--text-dim);display:block;margin-top:8px;">כיתוב בעברית</label>
+          <textarea data-rt="${x.key}CapHe" rows="2" style="${inp}"></textarea>
+          <label style="font-size:12px;color:var(--text-dim);display:block;margin-top:6px;">כיתוב באנגלית</label>
+          <textarea data-rt="${x.key}CapEn" rows="2" style="${inp}direction:ltr;"></textarea>
+        </div>`).join('');
+      host.querySelectorAll('[data-rt]').forEach(el => { el.value = t[el.dataset.rt] || ''; });
+      V2_RES_IMGS.forEach(x => { const im = document.getElementById('rtPrev_' + x.key); if (t[x.key + 'Img']) im.src = t[x.key + 'Img']; });
+    }
+    async function v2ResImgUpload(key, input) {
+      const f = input.files && input.files[0]; if (!f) return;
+      v2Busy(true, 'מעלה תמונה…');
+      try {
+        const fd = new FormData(); fd.append('image', f);
+        const d = await fetch('/api/manager/notes/image', { method: 'POST', body: fd }).then(r => r.json());
+        v2Busy(false);
+        if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+        document.getElementById('rt_' + key + 'Img').value = d.url;
+        document.getElementById('rtPrev_' + key).src = d.url;
+      } catch (e) { v2Busy(false); alert('❌ שגיאת תקשורת'); }
+      input.value = '';
+    }
+    async function v2SaveResTexts() {
+      if (!window.__mgr) { alert('יש להתחבר מחדש'); return; }
+      const texts = {}; document.querySelectorAll('#resTextsFields [data-rt]').forEach(el => { texts[el.dataset.rt] = el.value; });
+      try {
+        const d = await fetch('/api/manager/residenter-texts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ texts, username: window.__mgr.username, password: window.__mgr.password }) }).then(r => r.json());
+        if (!d.success) { alert('❌ ' + (d.error || 'שגיאה')); return; }
+        alert('✅ נשמר. התמונות מוצגות בטופס כשבוחרים "לפי שם משפחה".');
+        v2LoadResTexts();
+      } catch (e) { alert('❌ שגיאת תקשורת'); }
     }
 
     // Clear "what changed" block for a resident update: type badge, then one line of leaving residents

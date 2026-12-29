@@ -2232,6 +2232,46 @@ app.get('/api/installer/my-committees', async (req, res) => {
 });
 
 // Committee (public, code-protected): load the resident list by code
+// ── Residenter example images (how the panel shows residents "לפי שם משפחה") — editable from manager-v2.
+// settings key 'residenterTexts'; empty value → default. Images: https URL (uploaded via notes/image) or a /public path.
+const RESIDENTER_TEXT_DEFAULTS = {
+  famSingleImg: '/panel-family-example.jpg',
+  famSingleCapHe: 'כך ייראו הדיירים במסך הפנל: שם פרטי ושם משפחה של כל דייר. התצוגה הזו מתאימה כשמעלים דייר אחד בכל דירה.',
+  famSingleCapEn: 'This is how residents appear on the panel screen: first and last name of each resident. This view fits when you upload one resident per apartment.',
+  famMultiImg: '',
+  famMultiCapHe: 'כשמעלים כמה דיירים באותה דירה, הפנל מציג אותם כך.',
+  famMultiCapEn: 'When you upload several residents in the same apartment, the panel shows them like this.',
+};
+async function residenterTexts() {
+  const d = await db.connectDB();
+  const doc = await d.collection('settings').findOne({ key: 'residenterTexts' });
+  const saved = (doc && doc.value) || {};
+  const out = {};
+  Object.keys(RESIDENTER_TEXT_DEFAULTS).forEach(k => { out[k] = (typeof saved[k] === 'string' && saved[k].trim()) ? saved[k] : RESIDENTER_TEXT_DEFAULTS[k]; });
+  return out;
+}
+app.get('/api/residenter/texts', async (req, res) => {
+  try { res.json({ success: true, texts: await residenterTexts() }); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/manager/residenter-texts', async (req, res) => {
+  const { username, password, texts } = req.body || {};
+  const adminUser = process.env.ADMIN_USER || 'admin';
+  if (username !== adminUser || password !== process.env.ADMIN_PASS) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  try {
+    const clean = {};
+    Object.keys(RESIDENTER_TEXT_DEFAULTS).forEach(k => {
+      if (!texts || typeof texts[k] !== 'string') return;
+      let v = texts[k].trim().slice(0, 600);
+      if (/Img$/.test(k) && v && !/^https:\/\/[^\s"'<>]+$/.test(v) && !/^\/[\w\-./]+$/.test(v)) return;   // only https URLs or /public paths
+      clean[k] = v;
+    });
+    const d = await db.connectDB();
+    await d.collection('settings').updateOne({ key: 'residenterTexts' }, { $set: { value: clean, updatedAt: new Date() } }, { upsert: true });
+    res.json({ success: true, texts: await residenterTexts() });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 app.get('/api/residents/by-code', async (req, res) => {
   try {
     const doc = await db.getPanelResidentsByCode(req.query.code);
