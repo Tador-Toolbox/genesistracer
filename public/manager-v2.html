@@ -5348,10 +5348,25 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     async function v2DraftNew() {
       const name = window.prompt('שם הטופס (לדוגמה: הרצל 12, פתח תקווה):');
       if (name == null) return;
+      // Optional: link to a panel right away. Empty = stays a form without a panel (assign later with 🏢 שייך לפנל).
+      let mac = '';
+      for (;;) {
+        const m = window.prompt('MAC של הפנל (לא חובה — השאר ריק כדי לשייך אחר כך):', mac);
+        if (m == null) { mac = ''; break; }
+        mac = normMac(m);
+        if (!mac || mac.length === 12) break;
+        alert('MAC לא תקין — צריך 12 תווים (לדוגמה 2875D8C16B12). אפשר גם להשאיר ריק.');
+      }
       const d = await v2DraftApi('create', { name: name.trim() });
       if (!d || !d.success) { alert('❌ ' + ((d && d.error) || 'שגיאה')); return; }
+      let code = d.draft.code;
+      if (mac) {
+        const a = await v2DraftApi('assign', { id: d.draft.id, mac });
+        if (a && a.success) { code = a.code || code; v2LoadResidents(); }
+        else alert('⚠️ הטופס נוצר אבל לא שויך לפנל ' + mac + ': ' + ((a && a.error) || 'שגיאה') + '\nאפשר לשייך אחר כך עם "🏢 שייך לפנל".');
+      }
       await v2LoadDrafts();
-      v2DraftOpen(d.draft.id);
+      if (code) window.open(v2DraftUrl(code) + '&by=manager', '_blank');
     }
     function v2DraftUrl(code) { return location.origin + '/residenter.html#code=' + encodeURIComponent(code); }
     function v2DraftOpen(id) {
