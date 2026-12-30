@@ -1407,6 +1407,8 @@
   </div>
 
   <script>
+const PUBLIC_URL = 'https://genesis.tador.com'; // links we share / print / send always use the public domain
+
     // Set Hebrew + RTL immediately
     document.documentElement.setAttribute('lang', 'he');
     document.documentElement.setAttribute('dir', 'rtl');
@@ -1937,7 +1939,7 @@
       out.textContent = 'יוצר…';
       try {
         const j = await gymPost('/api/manager/gyms/create', body);
-        let html = `✅ נוצר. כניסה ב-<b dir="ltr">${location.origin}/gym.html</b> · טלפון <b dir="ltr">${gymEsc(j.loginPhone)}</b> · סיסמה <b dir="ltr">${gymEsc(j.password)}</b>`;
+        let html = `✅ נוצר. כניסה ב-<b dir="ltr">${PUBLIC_URL}/gym.html</b> · טלפון <b dir="ltr">${gymEsc(j.loginPhone)}</b> · סיסמה <b dir="ltr">${gymEsc(j.password)}</b>`;
         out.innerHTML = html + (doNexhome ? '<br>⏳ פותח ב-NexHome…' : '');
         if (doNexhome) html += '<br>' + await v2GymNexhomeRun(j.id, body.address);
         out.innerHTML = html;
@@ -2182,7 +2184,7 @@
         const ok = ((d.installer && d.installer.macAddresses) || []).some(x => normMac(x.mac) === mac);
         out.innerHTML = (ok ? '✓ ' : '⚠ ') + (ex ? 'הפנל <b dir="ltr">' + gymEsc(mac) + '</b> שויך לוועד <b dir="ltr">' + gymEsc(phone) + '</b>'
               : 'נפתח חשבון ועד עם הפנל <b dir="ltr">' + gymEsc(mac) + '</b>'
-                + '<div style="margin-top:6px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);">משתמש: <b dir="ltr">' + gymEsc(phone) + '</b> · סיסמה: <b dir="ltr">' + gymEsc(password) + '</b> · כניסה: <span dir="ltr">' + gymEsc(location.origin) + '</span></div>')
+                + '<div style="margin-top:6px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);">משתמש: <b dir="ltr">' + gymEsc(phone) + '</b> · סיסמה: <b dir="ltr">' + gymEsc(password) + '</b> · כניסה: <span dir="ltr">' + gymEsc(PUBLIC_URL) + '</span></div>')
           + (ok ? '' : '<div>הפנל לא מופיע בחשבון — בדוק ברשימת המתקינים</div>');
         try { loadData(); } catch (e) {}
       } catch (e) { out.innerHTML = '❌ ' + gymEsc(e.message); }
@@ -2913,7 +2915,7 @@
       }
     }
 
-    const BLD_BASE = 'https://genesistracer.onrender.com';
+    const BLD_BASE = PUBLIC_URL;
     const qrImgUrl = url => 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&format=png&data=' + encodeURIComponent(url);
 
     const BLD_MODE_LABELS = {
@@ -5421,7 +5423,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       ov = document.createElement('div'); ov.id = 'v2SalesOv';
       ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
       ov.onclick = e => { if (e.target === ov) ov.remove(); };
-      const page = location.origin + '/sales.html';
+      const page = PUBLIC_URL + '/sales.html';
       const btn = (label, onclick, bg, color) => `<button onclick="${onclick}" style="padding:4px 10px;margin:2px;background:${bg};color:${color};border:none;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:700;">${label}</button>`;
       const rows = window.__salesUsers.map((u, i) => `<tr>
           <td style="padding:7px;border-bottom:1px solid #eee;"><b>${v2SecEsc(u.name || '—')}</b><div style="font-size:11px;color:#6b7280;" dir="ltr">${v2SecEsc(u.phone)}</div></td>
@@ -5456,7 +5458,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
     }
     function v2SalesSendWa(i) {
       const u = (window.__salesUsers || [])[i]; if (!u) return;
-      const text = 'שלום ' + (u.name || '') + ', זה העמוד שלך לטפסי דיירים:\n' + location.origin + '/sales.html\nטלפון: ' + u.phone + '\nסיסמה: ' + u.password;
+      const text = 'שלום ' + (u.name || '') + ', זה העמוד שלך לטפסי דיירים:\n' + PUBLIC_URL + '/sales.html\nטלפון: ' + u.phone + '\nסיסמה: ' + u.password;
       const to = u.phone.replace(/^0/, '972');
       window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(text), '_blank');
     }
@@ -5543,7 +5545,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       await v2LoadDrafts();
       if (code) window.open(v2DraftUrl(code) + '&by=manager', '_blank');
     }
-    function v2DraftUrl(code) { return location.origin + '/residenter.html#code=' + encodeURIComponent(code); }
+    function v2DraftUrl(code) { return PUBLIC_URL + '/residenter.html#code=' + encodeURIComponent(code); }
     function v2DraftOpen(id) {
       const x = (window.__drafts || {})[id]; if (!x || !x.code) return;
       window.open(v2DraftUrl(x.code) + '&by=manager', '_blank');
@@ -5635,7 +5637,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
       try {
         const d = await fetch('/api/manager/resident-submissions/signup-link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ mac, username: window.__mgr.username, password: window.__mgr.password }) }).then(r => r.json());
-        if (d.success) window.prompt('קישור הרשמה לדיירים (לשליחה בקבוצת הבניין). הבקשות יגיעו לרשימת הדיירים של הוועד לאישור:', location.origin + '/resident-signup.html#k=' + d.code);
+        if (d.success) window.prompt('קישור הרשמה לדיירים (לשליחה בקבוצת הבניין). הבקשות יגיעו לרשימת הדיירים של הוועד לאישור:', PUBLIC_URL + '/resident-signup.html#k=' + d.code);
         else alert('❌ ' + (d.error || 'שגיאה'));
       } catch (e) { alert('❌ שגיאת תקשורת'); }
     }
@@ -5713,7 +5715,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
           body: JSON.stringify({ mac, username: window.__mgr.username, password: window.__mgr.password })
         }).then(r => r.json());
         if (!d.success) { if (w) w.close(); alert('❌ ' + (d.error || 'שגיאה')); return; }
-        const url = location.origin + '/residenter.html#code=' + encodeURIComponent(d.code) + '&by=manager';
+        const url = PUBLIC_URL + '/residenter.html#code=' + encodeURIComponent(d.code) + '&by=manager';
         if (w) w.location.href = url; else window.open(url, '_blank');
       } catch (e) { if (w) w.close(); alert('❌ שגיאת תקשורת'); }
     }
@@ -5725,7 +5727,7 @@ document.getElementById('panelInfoModal').addEventListener('click', function(e) 
           body: JSON.stringify({ mac, username: window.__mgr.username, password: window.__mgr.password })
         }).then(r => r.json());
         if (d.success) {
-          const link = location.origin + '/residenter.html#code=' + d.code;
+          const link = PUBLIC_URL + '/residenter.html#code=' + d.code;
           window.prompt('קישור לוועד הבית (העתק ושלח בוואטסאפ):\nהקוד: ' + d.code, link);
         } else alert('❌ ' + (d.error || 'שגיאה'));
       } catch (e) { alert('❌ שגיאת תקשורת'); }

@@ -90,7 +90,7 @@
   async function logout(){ await api('/api/sales/logout', {}); TOKEN = ''; try { localStorage.removeItem('salesToken'); } catch (e) {} showLogin(); }
   document.getElementById('lPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-  const linkFor = f => location.origin + '/residenter.html#code=' + encodeURIComponent(f.code);
+  const linkFor = f => 'https://genesis.tador.com' + '/residenter.html#code=' + encodeURIComponent(f.code);
   function stHtml(f){
     if (f.assignedMac) return '<span class="st st-assigned">✅ שויך לפנל</span>';
     if (f.status === 'pending') return '<span class="st st-pending">📤 הוועד שלח את הרשימה</span>';

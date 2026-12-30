@@ -38,6 +38,8 @@ module.exports = function registerGym(app, deps) {
   const oid = (id) => { try { return new ObjectId(String(id)); } catch (e) { return null; } };
   const cleanMac = (m) => String(m || '').replace(/[:\-\s]/g, '').toUpperCase();
   const cleanPhone = (p) => String(p || '').replace(/[^\d]/g, '');
+  // Every link we build and send uses the public domain (old onrender.com links keep working: same server).
+  const PUBLIC_URL = (process.env.PUBLIC_BASE_URL || 'https://genesis.tador.com').replace(/\/$/, '');
   // The name customers see in messages and on their pages: the display name the gym set, else the account name.
   const gymLabel = (g) => (g && String(g.displayName || '').trim()) || (g && g.name) || '';
   const isAdmin = (b) => b && b.username === (process.env.ADMIN_USER || 'admin') && b.password === process.env.ADMIN_PASS;
@@ -909,7 +911,7 @@ module.exports = function registerGym(app, deps) {
       const d = await database();
       await d.collection('gym_members').updateOne({ _id: m._id }, { $set: { enrollToken: token, enrollExpires: new Date(Date.now() + ENROLL_HOURS * 3600000) } });
       logAction(req.gym._id, m._id, 'enroll_link', req.gymUser, {});
-      const base = (process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+      const base = PUBLIC_URL;
       res.json({ success: true, url: `${base}/gym-enroll.html?t=${token}`, hours: ENROLL_HOURS, firstName: m.firstName, phone: m.phone, gymName: gymLabel(req.gym) });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
@@ -965,7 +967,7 @@ module.exports = function registerGym(app, deps) {
     if (months) return monthsEnd(startStr, months);
     return plan.durationType === 'entries' ? addDays(startStr, 365) : monthsEnd(startStr, planMonths(plan));
   }
-  const signupUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-signup.html?t=${token}`;
+  const signupUrl = (req, token) => `${PUBLIC_URL}/gym-signup.html?t=${token}`;
 
   app.post('/api/gym/signup-links', gymAuth, async (req, res) => {
     try {
@@ -1408,7 +1410,7 @@ module.exports = function registerGym(app, deps) {
   // record is deleted from the doors by the cleanup below (retried every 20 minutes while a door is offline).
   const guestEndMs = (g) => jerusalemMs(g.date, ...String(g.end || '23:59').split(':').map(Number), 59);
   const heDate = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
-  const guestFaceUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-guest.html?t=${token}`;
+  const guestFaceUrl = (req, token) => `${PUBLIC_URL}/gym-guest.html?t=${token}`;
   const guestVars = (g, gymName, link) => ({ name: g.name, gym: gymName || '', date: heDate(g.date), start: g.start, end: g.end, link: link || '' });
   function guestFaceWaText(req, g, texts) { return fillText(texts.guestFaceWhatsapp, guestVars(g, gymLabel(req.gym), guestFaceUrl(req, g.faceToken))); }
   async function guestByFaceToken(token) {
@@ -1691,8 +1693,7 @@ module.exports = function registerGym(app, deps) {
   // text. Limited per day (WEBHOOK_DAILY_MAX), listed as a guest ("Codewebhook HH:MM"); the gym can renew or turn off the link.
   const WEBHOOK_DAILY_MAX = 100;
   const nowHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-  // the address the gym used to open the portal (e.g. genesis.tador.com), so the link carries the domain they know
-  const webhookUrl = (req, token) => `${req.protocol}://${req.get('host')}/gym/randomcode.html?k=${token}`;
+  const webhookUrl = (req, token) => `${PUBLIC_URL}/gym/randomcode.html?k=${token}`;
   // Approval by Tador: a new link, a new link in place of the old one, or turning the link on again waits in the manager
   // panel (רשימות דיירים › בקשות Codewebhook). Until it's approved the link makes no codes and the gym doesn't see it.
   // A link that was on before approvals existed (no status) counts as approved. Turning the link off needs no approval.

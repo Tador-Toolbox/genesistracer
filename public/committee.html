@@ -261,12 +261,12 @@
     document.getElementById('mainPanel').style.display = 'block';
     document.getElementById('topbarAddr').textContent = address;
     document.getElementById('buildingSubtitle').textContent = address + ' · קוד: ' + sessionCode;
-    const regUrl = window.location.origin + '/resident-register.html?code=' + sessionCode;
+    const regUrl = 'https://genesis.tador.com/resident-register.html?code=' + sessionCode;
     document.getElementById('regLink').textContent = regUrl;
   }
 
   function copyRegLink() {
-    const url = window.location.origin + '/resident-register.html?code=' + sessionCode;
+    const url = 'https://genesis.tador.com/resident-register.html?code=' + sessionCode;
     navigator.clipboard.writeText(url);
     const btn = event.target.closest('button');
     const orig = btn.textContent;

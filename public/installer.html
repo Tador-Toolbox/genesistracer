@@ -723,7 +723,7 @@
         <!-- ═══ Group 2: Residents & faces ═══ -->
         <div class="action-section-header" id="secResidentsHeader" data-section="residents" data-i18n="secResidents">דיירים ופנים</div>
         <!-- Face Management -->
-        <button class="action-card" data-module="faceManagement" data-section="residents" id="faceManagementBtn" onclick="window.open('https://genesistracer.onrender.com/committee.html','_blank')">
+        <button class="action-card" data-module="faceManagement" data-section="residents" id="faceManagementBtn" onclick="window.open('/committee.html','_blank')">
           <span class="material-symbols-outlined">face</span>
           <span class="action-card-label" data-i18n="faceBtn">ניהול זיהוי פנים</span>
         </button>
@@ -1162,7 +1162,7 @@
     ov.querySelector('#rdClose').onclick = () => ov.remove();
     ov.querySelector('#rdNew').onclick = rdNew;
   }
-  function rdUrl(code) { return location.origin + '/residenter.html#code=' + encodeURIComponent(code); }
+  function rdUrl(code) { return 'https://genesis.tador.com' + '/residenter.html#code=' + encodeURIComponent(code); }
   async function rdNew() {
     const he = currentLang === 'he';
     const name = prompt(he ? 'שם הטופס (לדוגמה: הרצל 12, פתח תקווה):' : 'Form name (e.g. 12 Herzl St, Petah Tikva):');
@@ -1325,14 +1325,14 @@
         (Array.isArray(a.panels) && a.panels.length ? '<div style="font-size:13px;color:#667;margin-bottom:6px;">' + (he ? 'פנלים:' : 'Panels:') + ' ' + a.panels.map(p => esc([p.address, p.mac].filter(Boolean).join(' '))).join(' · ') + '</div>' : '') +
         '<div style="font-size:14px;margin-bottom:8px;">' + (he ? 'טלפון (שם משתמש):' : 'Phone (username):') + ' <b>' + esc(a.phoneNumber) + '</b></div>' +
         '<div style="font-size:14px;margin-bottom:12px;">' + (he ? 'סיסמה:' : 'Password:') + ' <b style="font-family:monospace;background:#fef9c3;padding:1px 6px;border-radius:4px;">' + esc(a.password) + '</b></div>' +
-        '<div style="font-size:12px;color:#667;margin-bottom:14px;">' + (he ? 'הכניסה: ' : 'Login at: ') + esc(location.origin) + ' ' + (he ? 'עם הטלפון והסיסמה.' : 'with the phone and password.') + '</div>' +
+        '<div style="font-size:12px;color:#667;margin-bottom:14px;">' + (he ? 'הכניסה: ' : 'Login at: ') + esc('https://genesis.tador.com') + ' ' + (he ? 'עם הטלפון והסיסמה.' : 'with the phone and password.') + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<button id="ccCopy" style="flex:1;padding:10px;background:#111;color:#fff;border:none;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;">' + (he ? '📋 העתק פרטים' : '📋 Copy details') + '</button>' +
           '<button id="ccClose" style="flex:1;padding:10px;background:#eceff3;color:#111;border:none;border-radius:9px;font:inherit;font-weight:700;cursor:pointer;">' + (he ? 'סגור' : 'Close') + '</button>' +
         '</div>' +
       '</div>';
     document.body.appendChild(ov);
-    const copyTxt = (he ? 'חשבון ועד\nטלפון: ' : 'Committee account\nPhone: ') + a.phoneNumber + (he ? '\nסיסמה: ' : '\nPassword: ') + a.password + '\n' + location.origin;
+    const copyTxt = (he ? 'חשבון ועד\nטלפון: ' : 'Committee account\nPhone: ') + a.phoneNumber + (he ? '\nסיסמה: ' : '\nPassword: ') + a.password + '\n' + 'https://genesis.tador.com';
     ov.querySelector('#ccCopy').onclick = function () { navigator.clipboard.writeText(copyTxt); this.textContent = he ? '✓ הועתק' : '✓ Copied'; };
     ov.querySelector('#ccClose').onclick = () => ov.remove();
   }
