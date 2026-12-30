@@ -1869,6 +1869,7 @@
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap">
               ${g.panels.length && g.panels.some(p => !p.nexhome) ? `<button onclick="v2GymNexhome(${i}, this)" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">☁️ NexHome</button>` : ''}
               <button onclick="v2GymQuickLogin(${i}, this)" title="פותח את פורטל חדר הכושר מחובר, בלי טלפון וסיסמה" style="padding:5px 10px;border:1px solid var(--accent,#2563eb);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:var(--accent,#2563eb);font-weight:600">🔑 כניסה מהירה</button>
+              ${g.panels.length ? `<button onclick="v2GymPanelPortal(${i}, this)" title="פותח את דף הניהול של הפנל בדלת (כתובת IP:פורט), כמו גישה מרחוק של טכנאי" style="padding:5px 10px;border:1px solid var(--accent,#2563eb);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:var(--accent,#2563eb);font-weight:600">🖥️ כניסה מהירה פורטל פנל</button>` : ''}
               <button onclick="v2GymAddDoor(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">➕ דלת</button>
               <button onclick="v2GymReset(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">סיסמה חדשה</button>
               <button onclick="v2GymToggle(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">${g.disabled ? 'הפעל' : 'השבת'}</button>
@@ -2336,6 +2337,29 @@
       const label = sel.options[sel.selectedIndex].text;
       if (days < g.logDays && !confirm(`לקצר את שמירת היומן של ${g.name} ל-${label}?\nכניסות ישנות יותר יימחקו בניקוי הלילה.`)) { sel.value = g.logDays; return; }
       try { await gymPost('/api/manager/gyms/update', { id: g.id, logDays: days }); v2LoadGyms(); } catch (e) { alert(e.message); sel.value = g.logDays; }
+    }
+    // 🖥️ open the door panel's own web page (NexHome remote address IP:port), like an installer's Remote Access.
+    // A gym with several doors: pick the door first.
+    async function v2GymPanelPortal(i, btn) {
+      const g = window._gyms[i];
+      let p = g.panels[0];
+      if (g.panels.length > 1) {
+        const pick = prompt('לאיזו דלת להתחבר?\n' + g.panels.map((d, k) => `${k + 1}. ${d.label} (${d.mac})`).join('\n'), '1');
+        if (pick === null) return;
+        p = g.panels[parseInt(pick, 10) - 1];
+        if (!p) return alert('מספר דלת לא תקין');
+      }
+      const w = window.open('about:blank', '_blank');   // open now, so the popup blocker allows it
+      if (w) w.document.write('<p style="font-family:sans-serif;direction:rtl;padding:24px">מתחבר לפנל ' + p.mac + '…</p>');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mac: p.mac, installerPhone: 'manager-gym:' + g.name }) });
+        const j = await r.json().catch(() => ({}));
+        if (!j.success || !j.fullAddress || !/^[\w.-]+:\d+$/.test(j.fullAddress)) throw new Error('לא נמצאה כתובת לפנל ' + p.mac + '. ייתכן שהפנל לא מחובר.' + (j.error ? '\n' + j.error : ''));
+        if ((j.status || '').toLowerCase() === 'offline' && !confirm('הפנל מופיע כלא מחובר (' + j.fullAddress + '). לנסות בכל זאת?')) { if (w) w.close(); btn.disabled = false; return; }
+        if (w) w.location = 'http://' + j.fullAddress; else window.open('http://' + j.fullAddress, '_blank');
+      } catch (e) { if (w) w.close(); alert(e.message); }
+      btn.disabled = false;
     }
     // 🗑️ delete a gym account: preview what goes with it, confirm, then delete (doors first, then the data)
     async function v2GymDelete(i, btn) {
