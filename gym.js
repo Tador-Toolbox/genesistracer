@@ -1201,6 +1201,7 @@ module.exports = function registerGym(app, deps) {
     // Codewebhook page (gym/randomcode.html). Placeholders: {gym} {date} {until}.
     webhookTitle: 'קוד כניסה ל{gym}',
     webhookValid: 'הקוד תקף היום, {date}, עד {until}, לכניסה אחת. מקלידים אותו בקודן של הדלת.',
+    webhookShare: 'קוד הכניסה שלך ל{gym}: {pin}. תקף היום עד {until}, לכניסה אחת. מקלידים אותו בקודן של הדלת.',
     webhookLimit: 'הגעתם למספר הקודים המרבי להיום. פנו לצוות חדר הכושר.',
     webhookInvalid: 'הקישור לא בתוקף. פנו לצוות חדר הכושר.',
     guestFaceWhatsapp: 'שלום {name}, כדי להיכנס ל{gym} בזיהוי פנים ב-{date} בין {start}-{end}, צלמו תמונה בקישור: {link}',
@@ -1718,7 +1719,8 @@ module.exports = function registerGym(app, deps) {
       if (r.status !== 200) return res.status(r.status).json({ success: false, error: r.json.error || 'הקוד לא נוצר' });
       await d.collection('gym_guests').updateOne({ _id: oid(r.json.id) }, { $set: { source: 'webhook' } });
       const vars = { gym: gymLabel(gym), date: `${today.slice(8, 10)}/${today.slice(5, 7)}/${today.slice(0, 4)}`, until: '23:59' };
-      res.json({ success: true, pin: r.json.pin, gymName: gymLabel(gym), title: fillText(texts.webhookTitle, vars), valid: fillText(texts.webhookValid, vars) });
+      res.json({ success: true, pin: r.json.pin, gymName: gymLabel(gym), title: fillText(texts.webhookTitle, vars), valid: fillText(texts.webhookValid, vars),
+        share: fillText(texts.webhookShare, { ...vars, pin: r.json.pin }) });
     } catch (e) { dbg(null, 'webhook_error', { error: e.message }); res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
   });
 

@@ -42,6 +42,8 @@ ul{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px}
     <h1 id="title">קוד כניסה</h1>
     <div id="pin" dir="ltr" style="font-size:56px;font-weight:700;letter-spacing:14px;text-align:center;margin:8px 0"></div>
     <p id="valid" class="muted" style="text-align:center"></p>
+    <a class="btn primary" id="wa" href="#" target="_blank" rel="noopener" style="text-decoration:none">שליחה למתאמן בווטסאפ</a>
+    <button class="btn ghost" id="copy">העתקת ההודעה</button>
   </section>
 </main>
 <script>
@@ -57,6 +59,8 @@ function show(id) { ['loading', 'bad', 'ok'].forEach(x => $(x).classList.toggle(
     if (!r.ok || !j.success) throw new Error(j.error || 'הקוד לא נוצר. נסו שוב.');
     $('gymName').textContent = j.gymName; $('title').textContent = j.title; $('pin').textContent = j.pin; $('valid').textContent = j.valid;
     document.title = j.title;
+    $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(j.share || j.pin);
+    $('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(j.share || j.pin); $('copy').textContent = 'הועתק ✓'; } catch (e) { $('copy').textContent = 'לא ניתן להעתיק'; } });
     show('ok');
   } catch (e) { $('badText').textContent = e.message; show('bad'); }
 })();
