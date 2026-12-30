@@ -1093,10 +1093,16 @@ module.exports = function registerGym(app, deps) {
   });
 
   // ==================== ENTRY LOG ====================
+  // The code typed at the door: issued rows keep it; panel records carry it in access_content for keypad entries.
+  function entryCode(e) {
+    if (e.code) return String(e.code);
+    const c = e.method === 'pin' && e.raw ? String(e.raw.access_content || '') : '';
+    return /^\d{4,8}$/.test(c) ? c : '';
+  }
   function publicEntry(e) {
     return {
       id: String(e._id), time: e.time, name: e.name || '', memberId: e.memberId ? String(e.memberId) : null,
-      mac: e.mac, door: e.door || '', direction: e.direction || 'in', method: e.method || '', result: e.result || 'unknown', code: e.result === 'issued' ? (e.code || '') : undefined, raw: undefined,
+      mac: e.mac, door: e.door || '', direction: e.direction || 'in', method: e.method || '', result: e.result || 'unknown', code: entryCode(e), raw: undefined,
     };
   }
   function methodOf(t) {
@@ -1331,8 +1337,8 @@ module.exports = function registerGym(app, deps) {
       const esc = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
       const METHOD_HE = { face: 'פנים', card: 'כרטיס', pin: 'קוד', remote: 'מרחוק', other: 'אחר' };
       const RESULT_HE = { granted: 'נכנס', denied: 'נדחה', unknown: 'לא ידוע', issued: 'הונפק קוד' };
-      const lines = [['מועד', 'מנוי', 'דלת', 'אמצעי', 'תוצאה'].map(esc).join(',')]
-        .concat(rows.map(r => [fmt.format(r.time), r.name || 'לא מזוהה', r.door, METHOD_HE[r.method] || r.method, RESULT_HE[r.result] || r.result].map(esc).join(',')));
+      const lines = [['מועד', 'מנוי', 'דלת', 'אמצעי', 'קוד', 'תוצאה'].map(esc).join(',')]
+        .concat(rows.map(r => [fmt.format(r.time), r.name || 'לא מזוהה', r.door, METHOD_HE[r.method] || r.method, entryCode(r), RESULT_HE[r.result] || r.result].map(esc).join(',')));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="entries-${from}-${to}.csv"`);
       res.send('﻿' + lines.join('\r\n'));
@@ -1598,7 +1604,7 @@ module.exports = function registerGym(app, deps) {
     const R = (status, json) => ({ status, json });
     const gymId = gym._id;
     try {
-      const name = String(input.name || '').trim().slice(0, 30);
+      let name = String(input.name || '').trim().slice(0, 30);
       const phone = cleanPhone(input.phone);
       const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ? input.date : todayStr();
       const hm = (v) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? v : null);
@@ -1611,7 +1617,7 @@ module.exports = function registerGym(app, deps) {
       if (jerusalemMs(date, ...end.split(':').map(Number), 59) < Date.now()) return R(400, { success: false, error: 'שעת הסיום כבר עברה' });
       const doors = (gym.panels || []).map(p => p.mac);
       if (!doors.length) return R(400, { success: false, error: 'לא הוגדרו דלתות' });
-      const label = `אורח ${name} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
+      let label = `אורח ${name} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
       // Face guest: nothing goes to the panel yet. The guest gets a one-time selfie link that works until the window ends.
       if (input.method === 'face') {
@@ -1639,6 +1645,8 @@ module.exports = function registerGym(app, deps) {
       let pin = null;
       for (let i = 0; i < 50 && !pin; i++) { const c = String(crypto.randomInt(1000, 10000)); if (!usedPins.has(c)) pin = c; }
       if (!pin) return R(500, { success: false, error: 'לא נמצא קוד פנוי' });
+      // Codewebhook: put the code in the name, so each code has its own name on the door and in the log
+      if (input.nameWithPin) { name = `${name} ${pin}`; label = `אורח ${name} ${date.slice(8, 10)}/${date.slice(5, 7)}`; }
 
       const body = {
         label, password: pin,
@@ -1721,7 +1729,7 @@ module.exports = function registerGym(app, deps) {
       const hm = nowHM();
       if (hm >= '23:59') return text(404, texts.webhookInvalid);
       req.gym = gym;
-      const r = await createGuest(req, gym, 'Codewebhook', { name: 'Codewebhook ' + hm, date: today, start: hm, end: '23:59', oneTime: true });
+      const r = await createGuest(req, gym, 'Codewebhook', { name: 'Codewebhook', nameWithPin: true, date: today, start: hm, end: '23:59', oneTime: true });
       if (r.status !== 200) return text(r.status === 400 ? 400 : 502, r.json.error || 'הקוד לא נוצר');
       await d.collection('gym_guests').updateOne({ _id: oid(r.json.id) }, { $set: { source: 'webhook' } });
       dbg(gym._id, 'webhook_code', { at: hm });

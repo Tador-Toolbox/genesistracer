@@ -184,6 +184,8 @@ function panelMsg(panel, okText) {
   return `${okText}. הפנל לא עודכן: ${bad[0] || panel.message}`;
 }
 // One column for the passage: נכנס / יצא (allowed, by door direction) or נדחה.
+// "אמצעי" column: for a keypad entry also the code that was typed, e.g. "קוד 6731" (issued rows show it in their badge)
+const methodCell = (e) => esc(METHOD[e.method] || e.method) + (e.code && e.result !== 'issued' ? ` <span dir="ltr" style="font-weight:600">${esc(e.code)}</span>` : '');
 const resultBadge = (r, dir, code) => {
   if (r === 'issued') return `<span class="badge b-issued">הונפק קוד${code ? ` <span dir="ltr">${esc(code)}</span>` : ''}</span>`;
   if (r === 'granted') return dir === 'out' ? '<span class="badge b-frozen">יצא</span>' : '<span class="badge b-granted">נכנס</span>';
@@ -275,7 +277,7 @@ async function viewDashboard() {
   const j = await api('/api/gym/dashboard');
   const c = j.counts;
   const tile = (k, v, s) => `<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
-  const recent = j.recent.length ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>שעה</th><th>מנוי</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.recent.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${esc(e.name || 'לא מזוהה')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>`
+  const recent = j.recent.length ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>שעה</th><th>מנוי</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.recent.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${esc(e.name || 'לא מזוהה')}</td><td>${esc(e.door)}</td><td>${methodCell(e)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty">עדיין אין כניסות. לחצו "עדכון מהפנל" כדי למשוך את יומן הכניסות.</div>`;
   const exp = j.expiring.length ? `<div class="tw"><table><thead><tr><th>שם</th><th>טלפון</th><th>פג ב</th><th><span class="hidden">פעולה</span></th></tr></thead><tbody>${j.expiring.map(m => `<tr><td class="name"><a href="#member/${m.id}">${esc(m.firstName)} ${esc(m.lastName)}</a></td><td style="white-space:nowrap">${telLink(m.phone)}</td><td>${fmtDate(m.endDate).slice(0, 5)}</td><td><button class="btn" data-renew="${m.id}">חידוש</button></td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty">אין מנויים שפגים השבוע.</div>`;
@@ -605,7 +607,7 @@ async function viewMember(id) {
   const faceState = m.faceOnPanel ? 'פעיל בפנל' : (m.faceSaved ? (m.frozen ? 'הוסר מהפנל בזמן ההקפאה · יוחזר בהפשרה' : 'התמונה שמורה וממתינה לשליחה לפנל') : (m.enrollPending ? 'נשלח קישור למנוי · ממתין לתמונה' : 'אין תמונה בפנל'));
   const faceBtn = m.frozen && !m.faceOnPanel && !m.faceSaved ? `<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button>`
     : m.frozen ? '' : `<span style="display:flex;gap:8px;flex-wrap:wrap">${m.faceOnPanel ? '' : '<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button><button class="btn" id="enrollBtn">קישור לצילום</button>'}<button class="btn" id="photoBtn">${m.faceOnPanel ? 'החלפת תמונה' : 'העלאת תמונה'}</button></span>`;
-  const hist = j.entries.length ? `<div class="tw"><table style="min-width:460px"><thead><tr><th>מועד</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין כניסות רשומות.</div>';
+  const hist = j.entries.length ? `<div class="tw"><table style="min-width:460px"><thead><tr><th>מועד</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td>${esc(e.door)}</td><td>${methodCell(e)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין כניסות רשומות.</div>';
   const acts = j.actions.length ? j.actions.map(a => `<div class="small">${fmtDT(a.at)} · ${esc(ACTION[a.action] || a.action)} · ${esc(a.by || '')}</div>`).join('') : '<div class="small">אין פעולות.</div>';
   after(() => {
     $('#renewBtn').addEventListener('click', () => renewFlow(m.id));
@@ -886,7 +888,7 @@ async function viewLog() {
   const doors = (GYM && GYM.panels) || [];
   const sel = (id, cur, opts) => `<select class="in" id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const tot = (k, v) => `<div class="card" style="padding:14px 18px"><div class="small">${k}</div><div style="font-size:26px;font-weight:700;line-height:1.25">${v}</div></div>`;
-  const rows = j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${e.memberId ? `<a href="#member/${e.memberId}">${esc(e.name)}</a>` : esc(e.name || 'לא מזוהה')}</td><td>${esc(e.planName || '-')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('');
+  const rows = j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${e.memberId ? `<a href="#member/${e.memberId}">${esc(e.name)}</a>` : esc(e.name || 'לא מזוהה')}</td><td>${esc(e.planName || '-')}</td><td>${esc(e.door)}</td><td>${methodCell(e)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('');
   const pages = Math.max(1, Math.ceil(j.total / j.pageSize));
   // Oldest date still kept (Israel time), e.g. keep 30 days on Dec 28 → Nov 28.
   const keepMin = j.keepFrom ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(j.keepFrom)) : '';
