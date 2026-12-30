@@ -1859,7 +1859,7 @@
         host.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;text-align:right">
           <thead><tr style="color:var(--text-dim,#888);font-size:13px"><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שם</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">טלפון לכניסה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">סיסמה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">דלתות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">מנויים</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">שמירת יומן כניסות</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)">כניסה אחרונה</th><th style="padding:8px;border-bottom:1px solid var(--border,#e6eaef)"></th></tr></thead>
           <tbody>${j.gyms.map((g, i) => `<tr style="${g.disabled ? 'opacity:.55' : ''}">
-            <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);font-weight:600">${gymEsc(g.name)}${g.disabled ? ' <span style="font-size:12px;color:#b00020">(מושבת)</span>' : ''}<div style="font-weight:400;font-size:12px;color:var(--text-dim,#888)">ללקוחות: ${gymEsc(g.displayName || g.name)} <button onclick="v2GymDisplayName(${i})" title="השם שהלקוחות רואים בהודעות" style="padding:1px 6px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-size:11px;color:inherit">✏️</button></div></td>
+            <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);font-weight:600">${gymEsc(g.name)}${g.disabled ? ' <span style="font-size:12px;color:#b00020">(מושבת)</span>' : ''}${(g.sharedDoors || []).map(s => `<div style="font-weight:600;font-size:12px;color:#b45309">⚠️ הדלת <span dir="ltr">${gymEsc(s.mac)}</span> משויכת גם ל-${gymEsc(s.gyms.join(', '))}</div>`).join('')}<div style="font-weight:400;font-size:12px;color:var(--text-dim,#888)">ללקוחות: ${gymEsc(g.displayName || g.name)} <button onclick="v2GymDisplayName(${i})" title="השם שהלקוחות רואים בהודעות" style="padding:1px 6px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-size:11px;color:inherit">✏️</button></div></td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap"><span dir="ltr">${gymEsc(g.loginPhone)}</span> <button onclick="v2GymPhone(${i})" title="שינוי הטלפון לכניסה" style="padding:2px 7px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-size:12px;color:inherit">✏️</button></td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)" dir="ltr">${gymEsc(g.plainPassword)}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.panels.map(p => `${gymEsc(p.label)} <span dir="ltr" style="font-size:12px;color:var(--text-dim,#888)">${gymEsc(p.mac)}</span> <button onclick="v2GymDir(${i}, '${gymEsc(p.mac)}')" title="החלפת כיוון הדלת" style="padding:1px 8px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:10px;cursor:pointer;font-family:inherit;font-size:11px;color:inherit">${p.direction === 'out' ? '⬅ יציאה' : '➡ כניסה'}</button>${p.nexhome ? ' <span style="font-size:12px;color:#0B5C3B;font-weight:600">☁️ NexHome ✓</span>' : ''}`).join('<br>') || '-'}</td>
@@ -1872,6 +1872,7 @@
               <button onclick="v2GymAddDoor(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">➕ דלת</button>
               <button onclick="v2GymReset(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">סיסמה חדשה</button>
               <button onclick="v2GymToggle(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">${g.disabled ? 'הפעל' : 'השבת'}</button>
+              <button onclick="v2GymDelete(${i}, this)" style="padding:5px 10px;border:1px solid #f3b4bd;background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:#b00020">🗑️ מחיקה</button>
             </td></tr>`).join('')}</tbody></table></div>
           <div style="font-size:12px;color:var(--text-dim,#888);margin-top:8px">🧹 ניקוי יומן הכניסות רץ כל לילה בין ${(j.pruneHours || [3])[0]}:00 ל-${(j.pruneHours || [3, 8])[1]}:00. ${j.lastPrune ? `ניקוי אחרון: ${new Date(j.lastPrune.at).toLocaleString('he-IL')}, נמחקו ${j.lastPrune.deleted} רשומות.` : 'עדיין לא רץ ניקוי.'}</div>`;
       } catch (e) { host.textContent = 'שגיאה: ' + e.message; }
@@ -2335,6 +2336,30 @@
       const label = sel.options[sel.selectedIndex].text;
       if (days < g.logDays && !confirm(`לקצר את שמירת היומן של ${g.name} ל-${label}?\nכניסות ישנות יותר יימחקו בניקוי הלילה.`)) { sel.value = g.logDays; return; }
       try { await gymPost('/api/manager/gyms/update', { id: g.id, logDays: days }); v2LoadGyms(); } catch (e) { alert(e.message); sel.value = g.logDays; }
+    }
+    // 🗑️ delete a gym account: preview what goes with it, confirm, then delete (doors first, then the data)
+    async function v2GymDelete(i, btn) {
+      const g = window._gyms[i];
+      btn.disabled = true;
+      try {
+        const p = await gymPost('/api/manager/gyms/delete', { id: g.id, preview: true });
+        const c = p.counts;
+        let msg = `למחוק את חדר הכושר ${g.name}?\n\nיימחקו: ${c.members} מנויים, ${c.plans} מסלולים, ${c.guests} אורחים, ${c.doorCodes} קודי קודן, ${c.entries} רשומות ביומן הכניסות.\n`
+          + `יוסרו מהדלתות ${c.panelRecords} רשומות (פנים, קודים וכרטיסים), כך שהם לא יפתחו יותר את הדלת.`;
+        if ((p.shared || []).length) msg += `\n\nהדלת ${p.shared.map(s => s.mac).join(', ')} משויכת גם ל-${p.shared.map(s => s.gym).join(', ')}. הרשומות של חדר הכושר השני בדלת לא נמחקות.`;
+        msg += '\n\nאי אפשר לבטל את המחיקה.';
+        if (!confirm(msg)) { btn.disabled = false; return; }
+        const typed = prompt(`לאישור, הקלידו את שם חדר הכושר: ${g.name}`);
+        if (typed === null || typed.trim() !== g.name) { if (typed !== null) alert('השם לא תואם. לא נמחק.'); btn.disabled = false; return; }
+        btn.textContent = 'מוחק…';
+        try { await gymPost('/api/manager/gyms/delete', { id: g.id }); }
+        catch (e) {
+          if (!confirm(e.message + '\n\nאפשר למחוק בכל זאת, אבל הרשומות האלה יישארו בדלת ויפתחו אותה עד שיימחקו ידנית. למחוק בכל זאת?')) { btn.disabled = false; btn.textContent = '🗑️ מחיקה'; return; }
+          await gymPost('/api/manager/gyms/delete', { id: g.id, force: true });
+        }
+        alert('✓ חדר הכושר ' + g.name + ' נמחק');
+        v2LoadGyms();
+      } catch (e) { alert(e.message); btn.disabled = false; btn.textContent = '🗑️ מחיקה'; }
     }
     async function v2GymToggle(i) {
       const g = window._gyms[i];

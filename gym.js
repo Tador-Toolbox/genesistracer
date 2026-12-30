@@ -1735,12 +1735,92 @@ module.exports = function registerGym(app, deps) {
       const coll = d.collection('gym_entries');
       logs[String(g._id)] = { total: await coll.countDocuments({ gymId: g._id }), old: await coll.countDocuments({ gymId: g._id, time: { $lt: logCutoff(g) } }) };
     }
+    // doors that appear in more than one gym (shown as a warning in the list)
+    const macGyms = {};
+    gyms.forEach(g => (g.panels || []).forEach(p => { (macGyms[p.mac] = macGyms[p.mac] || []).push(g.name); }));
+    const sharedOf = (g) => (g.panels || []).filter(p => macGyms[p.mac].length > 1).map(p => ({ mac: p.mac, gyms: macGyms[p.mac].filter(n => n !== g.name) }));
     const prune = await d.collection('settings').findOne({ key: 'gymLogPrune' });
     res.json({
       success: true, logDaysOptions: LOG_DAYS_OPTIONS.map(v => ({ days: v, label: logPeriodHe(v) })), logDaysDefault: LOG_DAYS_DEFAULT,
       lastPrune: (prune && prune.value) || null, pruneHours: [PRUNE_FROM_HOUR, PRUNE_TO_HOUR],
-      gyms: gyms.map(g => ({ id: String(g._id), name: g.name, displayName: g.displayName || '', address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null, logDays: logDaysOf(g), log: logs[String(g._id)] })),
+      gyms: gyms.map(g => ({ id: String(g._id), name: g.name, displayName: g.displayName || '', sharedDoors: sharedOf(g), address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null, logDays: logDaysOf(g), log: logs[String(g._id)] })),
     });
+  });
+
+  // One door (MAC) belongs to one gym: two gyms on the same door would write members and codes onto each other's panel.
+  async function macInOtherGym(d, macs, exceptId) {
+    if (!macs.length) return '';
+    const q = { 'panels.mac': { $in: macs } };
+    if (exceptId) q._id = { $ne: exceptId };
+    const other = await d.collection('gyms').findOne(q);
+    if (!other) return '';
+    const mac = (other.panels || []).map(p => p.mac).find(m => macs.includes(m));
+    return `הדלת ${mac} כבר משויכת לחדר הכושר ${other.name}. כל דלת יכולה להיות בחדר כושר אחד בלבד.`;
+  }
+
+  // 🗑️ Delete a gym account. First call with preview:true shows what goes with it. The delete removes every
+  // record the gym put on its doors (members' faces / codes / cards, keypad codes, guest codes and faces), then
+  // all its data. If a door can't be reached the delete stops and lists it, unless force:true (records stay on that door).
+  async function gymFootprint(d, gym) {
+    const gymId = gym._id;
+    const members = await d.collection('gym_members').find({ gymId }).toArray();
+    const guests = await d.collection('gym_guests').find({ gymId, status: { $ne: 'cancelled' } }).toArray();
+    const ops = [];   // { mac, kind, id, label, guest? }
+    for (const m of members) {
+      const who = `${m.firstName || ''} ${m.lastName || ''}`.trim();
+      for (const [mac, info] of Object.entries((m.face && m.face.panels) || {})) if (info && info.id != null) ops.push({ mac, kind: 'face', id: info.id, label: who });
+      for (const kind of ['pin', 'card']) for (const [mac, info] of Object.entries((m.creds && m.creds[kind]) || {})) if (info && info.id != null) ops.push({ mac, kind, id: info.id, label: who });
+    }
+    for (const c of (gym.doorCodes || [])) for (const [mac, info] of Object.entries(c.panels || {})) if (info && info.id != null) ops.push({ mac, kind: 'pin', id: info.id, label: 'קוד ' + c.name });
+    for (const g of guests) for (const [mac, info] of Object.entries(g.panels || {})) {
+      if (g.method === 'face' && g.faceStatus === 'enrolled') ops.push({ mac, kind: 'guestFace', id: info && info.id, label: 'אורח ' + g.name, guest: g });
+      else if (g.method !== 'face' && info && info.id != null) ops.push({ mac, kind: 'code', id: info.id, label: 'אורח ' + g.name });
+    }
+    const count = async (c) => d.collection(c).countDocuments({ gymId });
+    const shared = [];
+    for (const p of (gym.panels || [])) {
+      const o = await d.collection('gyms').findOne({ _id: { $ne: gymId }, 'panels.mac': p.mac });
+      if (o) shared.push({ mac: p.mac, gym: o.name });
+    }
+    return { members, ops, shared, counts: { members: members.length, plans: await count('gym_plans'), entries: await count('gym_entries'),
+      guests: guests.length, doorCodes: (gym.doorCodes || []).length, panelRecords: ops.length } };
+  }
+  app.post('/api/manager/gyms/delete', async (req, res) => {
+    try {
+      if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+      const id = oid(req.body.id); if (!id) return res.status(400).json({ success: false, error: 'bad_id' });
+      const d = await database();
+      const gym = await d.collection('gyms').findOne({ _id: id });
+      if (!gym) return res.status(404).json({ success: false, error: 'חדר הכושר לא נמצא' });
+      const fp = await gymFootprint(d, gym);
+      if (req.body.preview) return res.json({ success: true, name: gym.name, counts: fp.counts, shared: fp.shared });
+
+      // 1) remove this gym's records from the doors — one login per door
+      const conns = {}, failed = [];
+      for (const op of fp.ops) {
+        try {
+          if (!conns[op.mac]) conns[op.mac] = await panelConn(op.mac);
+          const conn = conns[op.mac];
+          if (op.kind === 'pin' || op.kind === 'card') await deleteCred(conn, op.kind, op.id);
+          else if (op.kind === 'guestFace') await deleteGuestFace(conn, op.guest, { id: op.id });
+          else await deleteFaceFromPanel(conn.host, conn.port, conn.token, op.id);
+        } catch (e) { failed.push({ mac: op.mac, kind: op.kind, label: op.label, error: e.message }); }
+      }
+      if (failed.length && !req.body.force) {
+        dbg(id, 'gym_delete_blocked', { failed });
+        return res.status(409).json({ success: false, error: `${failed.length} רשומות לא הוסרו מהדלתות (${failed[0].error})`, failed });
+      }
+      // 2) private copies of frozen members' photos, then all the gym's data
+      for (const m of fp.members) { await snapshotDrop(m.snapshot); if (m.photoPublicId) { try { await cloudinary.uploader.destroy(m.photoPublicId); } catch (e) {} } }
+      for (const c of ['gym_members', 'gym_plans', 'gym_entries', 'gym_actions', 'gym_guests', 'gym_signup_links', 'gym_sessions', 'gym_sso']) {
+        await d.collection(c).deleteMany({ gymId: id });
+      }
+      await d.collection('gyms').deleteOne({ _id: id });
+      logActivity({ phoneNumber: req.body.username, action: 'gym_delete', mac: (gym.panels || [])[0]?.mac || null,
+        details: { name: gym.name, loginPhone: gym.loginPhone, counts: fp.counts, leftOnDoors: failed.length }, success: true });
+      dbg(id, 'gym_delete', { name: gym.name, counts: fp.counts, leftOnDoors: failed });
+      res.json({ success: true, counts: fp.counts, leftOnDoors: failed });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
   app.post('/api/manager/gyms/create', async (req, res) => {
@@ -1756,6 +1836,8 @@ module.exports = function registerGym(app, deps) {
       const d = await database();
       const exists = await d.collection('gyms').findOne({ loginPhone });
       if (exists) return res.status(409).json({ success: false, error: 'מספר הטלפון כבר קיים במערכת' });
+      const macTaken = await macInOtherGym(d, panels.map(p => p.mac));
+      if (macTaken) return res.status(409).json({ success: false, error: macTaken });
       const plain = genPassword();
       const r = await d.collection('gyms').insertOne({
         name, loginPhone, password: bcrypt.hashSync(plain, 10), plainPassword: plain,
@@ -1789,6 +1871,10 @@ module.exports = function registerGym(app, deps) {
         set.panels = req.body.panels.map(p => ({ mac: cleanMac(p.mac), label: String(p.label || '').trim().slice(0, 40) || 'כניסה', direction: p.direction === 'out' ? 'out' : 'in' }))
           .filter(p => /^[0-9A-F]{12}$/.test(p.mac))
           .map(p => (flag[p.mac] ? { ...p, nexhome: flag[p.mac] } : p));
+        // a door that is new to this gym may not belong to another gym (doors already here stay as they are)
+        const had = new Set(((cur && cur.panels) || []).map(p => p.mac));
+        const macTaken = await macInOtherGym(d, set.panels.map(p => p.mac).filter(m => !had.has(m)), id);
+        if (macTaken) return res.status(409).json({ success: false, error: macTaken });
       }
       // ✏️ change the login phone (manager): must be valid + not used by another gym; logs everyone out
       let phoneChanged = false;
