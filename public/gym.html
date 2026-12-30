@@ -1022,6 +1022,16 @@ async function viewSettings() {
 
 // ---------- boot ----------
 (async () => {
+  // 🔑 quick login from the manager panel: #sso=<one-time code> → a gym session; the code is removed from the address bar.
+  const sso = (location.hash.match(/^#sso=([a-f0-9]{48})$/) || [])[1];
+  if (sso) {
+    history.replaceState(null, '', location.pathname + '#dashboard');
+    try {
+      const j = await api('/api/gym/sso', { method: 'POST', body: { code: sso } });
+      TOKEN = j.token; try { localStorage.setItem('gymToken', TOKEN); } catch (e2) {}
+      GYM = j.gym; return startApp();
+    } catch (e) { TOKEN = null; showLogin(); $('#lgErr').textContent = e.message; return; }
+  }
   if (!TOKEN) return showLogin();
   try { GYM = (await api('/api/gym/me')).gym; startApp(); } catch (e) { showLogin(); }
 })();

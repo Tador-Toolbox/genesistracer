@@ -1868,6 +1868,7 @@
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3)">${g.lastLogin ? new Date(g.lastLogin).toLocaleString('he-IL') : '-'}</td>
             <td style="padding:8px;border-bottom:1px solid var(--border,#eef0f3);white-space:nowrap">
               ${g.panels.length && g.panels.some(p => !p.nexhome) ? `<button onclick="v2GymNexhome(${i}, this)" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">☁️ NexHome</button>` : ''}
+              <button onclick="v2GymQuickLogin(${i}, this)" title="פותח את פורטל חדר הכושר מחובר, בלי טלפון וסיסמה" style="padding:5px 10px;border:1px solid var(--accent,#2563eb);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:var(--accent,#2563eb);font-weight:600">🔑 כניסה מהירה</button>
               <button onclick="v2GymAddDoor(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">➕ דלת</button>
               <button onclick="v2GymReset(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">סיסמה חדשה</button>
               <button onclick="v2GymToggle(${i})" style="padding:5px 10px;border:1px solid var(--border,#d0d5dd);background:transparent;border-radius:6px;cursor:pointer;font-family:inherit;font-size:12px;color:inherit">${g.disabled ? 'הפעל' : 'השבת'}</button>
@@ -2290,6 +2291,15 @@
       try { await gymPost('/api/manager/gyms/update', { id: g.id, panels }); v2LoadGyms(); } catch (e) { alert(e.message); }
     }
     // ✏️ change a gym's login phone — the password stays; whoever is logged in to the gym portal is logged out
+    // 🔑 open the gym's portal already logged in (one-time code, valid 60 s; session 2 h; logged as gym_quick_login)
+    async function v2GymQuickLogin(i, btn) {
+      const g = window._gyms[i];
+      const w = window.open('about:blank', '_blank');   // open now, so the popup blocker allows it
+      btn.disabled = true;
+      try { const j = await gymPost('/api/manager/gyms/quick-login', { id: g.id }); if (w) w.location = j.url; else location.href = j.url; }
+      catch (e) { if (w) w.close(); alert(e.message); }
+      btn.disabled = false;
+    }
     async function v2GymDisplayName(i) {
       const g = window._gyms[i];
       const v = prompt('השם שהלקוחות רואים בהודעות ובדפי ההרשמה (ריק = ' + g.name + ')', g.displayName || '');

@@ -187,6 +187,41 @@ module.exports = function registerGym(app, deps) {
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
+  // 🔑 Quick login from the manager panel: the manager gets a one-time code (valid 60 s) that gym.html swaps for a
+  // normal gym session (MANAGER_SESSION_HOURS). Actions done in it are recorded as "מנהל תדאור". Logged in the activity log.
+  const MANAGER_SESSION_HOURS = 2;
+  const MANAGER_USER = 'מנהל תדאור';
+  app.post('/api/manager/gyms/quick-login', async (req, res) => {
+    try {
+      if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+      const id = oid(req.body.id); if (!id) return res.status(400).json({ success: false, error: 'bad_id' });
+      const d = await database();
+      const gym = await d.collection('gyms').findOne({ _id: id });
+      if (!gym) return res.status(404).json({ success: false, error: 'חדר הכושר לא נמצא' });
+      if (gym.disabled) return res.status(400).json({ success: false, error: 'חדר הכושר מושבת. הפעילו אותו קודם.' });
+      const code = crypto.randomBytes(24).toString('hex');
+      await d.collection('gym_sso').insertOne({ code, gymId: gym._id, createdAt: new Date(), expiresAt: new Date(Date.now() + 60000), used: false });
+      logActivity({ phoneNumber: req.body.username, action: 'gym_quick_login', mac: null, details: { gym: gym.name, gymId: String(gym._id) }, success: true });
+      res.json({ success: true, url: `/gym.html#sso=${code}` });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/gym/sso', loginLimiter, async (req, res) => {
+    try {
+      const code = String(req.body.code || '');
+      if (!/^[a-f0-9]{48}$/.test(code)) return res.status(400).json({ success: false, error: 'הקישור לא בתוקף' });
+      const d = await database();
+      const sso = await d.collection('gym_sso').findOne({ code, used: false, expiresAt: { $gt: new Date() } });
+      if (!sso) return res.status(401).json({ success: false, error: 'הקישור לא בתוקף. פתחו שוב מפאנל המנהל.' });
+      await d.collection('gym_sso').updateOne({ _id: sso._id }, { $set: { used: true, usedAt: new Date() } });
+      const gym = await d.collection('gyms').findOne({ _id: sso.gymId });
+      if (!gym || gym.disabled) return res.status(401).json({ success: false, error: 'gym_disabled' });
+      const token = crypto.randomBytes(24).toString('hex');
+      await d.collection('gym_sessions').insertOne({ token, gymId: gym._id, user: MANAGER_USER, viaManager: true, createdAt: new Date(),
+        expiresAt: new Date(Date.now() + MANAGER_SESSION_HOURS * 3600000) });
+      res.json({ success: true, token, gym: { id: String(gym._id), name: gym.name, displayName: gym.displayName || '', panels: gym.panels || [] } });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+
   app.post('/api/gym/logout', gymAuth, async (req, res) => {
     const d = await database();
     await d.collection('gym_sessions').deleteOne({ token: req.headers['x-gym-token'] });
