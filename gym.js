@@ -1857,7 +1857,12 @@ module.exports = function registerGym(app, deps) {
       const id = oid(req.body.id); if (!id) return res.status(400).json({ success: false, error: 'bad_id' });
       const d = await database();
       const set = {};
-      if (req.body.name !== undefined) set.name = String(req.body.name).trim().slice(0, 80);
+      if (req.body.name !== undefined) {
+        set.name = String(req.body.name).trim().slice(0, 80);
+        if (!set.name) return res.status(400).json({ success: false, error: 'חסר שם חדר הכושר' });
+        const same = await d.collection('gyms').findOne({ name: set.name, _id: { $ne: id } });
+        if (same) return res.status(409).json({ success: false, error: 'כבר יש חדר כושר בשם הזה' });
+      }
       if (req.body.displayName !== undefined) set.displayName = String(req.body.displayName).trim().slice(0, 60);
       if (req.body.disabled !== undefined) set.disabled = !!req.body.disabled;
       if (req.body.logDays !== undefined) {
