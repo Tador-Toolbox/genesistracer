@@ -38,6 +38,8 @@ module.exports = function registerGym(app, deps) {
   const oid = (id) => { try { return new ObjectId(String(id)); } catch (e) { return null; } };
   const cleanMac = (m) => String(m || '').replace(/[:\-\s]/g, '').toUpperCase();
   const cleanPhone = (p) => String(p || '').replace(/[^\d]/g, '');
+  // The name customers see in messages and on their pages: the display name the gym set, else the account name.
+  const gymLabel = (g) => (g && String(g.displayName || '').trim()) || (g && g.name) || '';
   const isAdmin = (b) => b && b.username === (process.env.ADMIN_USER || 'admin') && b.password === process.env.ADMIN_PASS;
   const genPassword = () => {
     const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -181,7 +183,7 @@ module.exports = function registerGym(app, deps) {
         expiresAt: new Date(Date.now() + SESSION_HOURS * 3600000),
       });
       await d.collection('gyms').updateOne({ _id: gym._id }, { $set: { lastLogin: new Date() } });
-      res.json({ success: true, token, gym: { id: String(gym._id), name: gym.name, panels: gym.panels || [] } });
+      res.json({ success: true, token, gym: { id: String(gym._id), name: gym.name, displayName: gym.displayName || '', panels: gym.panels || [] } });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
@@ -191,8 +193,18 @@ module.exports = function registerGym(app, deps) {
     res.json({ success: true });
   });
 
+  // ✏️ the gym sets the name customers see (WhatsApp messages, signup / photo pages). Empty → the account name.
+  app.post('/api/gym/display-name', gymAuth, async (req, res) => {
+    try {
+      const displayName = String(req.body.displayName || '').trim().slice(0, 60);
+      const d = await database();
+      await d.collection('gyms').updateOne({ _id: req.gym._id }, { $set: { displayName } });
+      logAction(req.gym._id, null, 'display_name', req.gymUser, { displayName });
+      res.json({ success: true, displayName, shown: displayName || req.gym.name });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
   app.get('/api/gym/me', gymAuth, (req, res) => {
-    res.json({ success: true, gym: { id: String(req.gym._id), name: req.gym.name, panels: req.gym.panels || [] } });
+    res.json({ success: true, gym: { id: String(req.gym._id), name: req.gym.name, displayName: req.gym.displayName || '', panels: req.gym.panels || [] } });
   });
 
   // ==================== DASHBOARD ====================
@@ -863,7 +875,7 @@ module.exports = function registerGym(app, deps) {
       await d.collection('gym_members').updateOne({ _id: m._id }, { $set: { enrollToken: token, enrollExpires: new Date(Date.now() + ENROLL_HOURS * 3600000) } });
       logAction(req.gym._id, m._id, 'enroll_link', req.gymUser, {});
       const base = (process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-      res.json({ success: true, url: `${base}/gym-enroll.html?t=${token}`, hours: ENROLL_HOURS, firstName: m.firstName, phone: m.phone, gymName: req.gym.name });
+      res.json({ success: true, url: `${base}/gym-enroll.html?t=${token}`, hours: ENROLL_HOURS, firstName: m.firstName, phone: m.phone, gymName: gymLabel(req.gym) });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
@@ -879,7 +891,7 @@ module.exports = function registerGym(app, deps) {
   app.get('/api/gym/enroll/:token', async (req, res) => {
     const x = await enrollMember(req.params.token);
     if (!x) return res.status(404).json({ success: false, error: 'הקישור לא בתוקף או שכבר נוצל. בקשו קישור חדש מחדר הכושר.' });
-    res.json({ success: true, firstName: x.m.firstName, gymName: x.gym.name });
+    res.json({ success: true, firstName: x.m.firstName, gymName: gymLabel(x.gym) });
   });
   app.post('/api/gym/enroll/:token', loginLimiter, upload.single('photo'), async (req, res) => {
     try {
@@ -948,7 +960,7 @@ module.exports = function registerGym(app, deps) {
       const firstName = splitName(name).firstName;
       res.json({
         success: true, url, days: SIGNUP_DAYS, name, firstName, phone,
-        message: fillText(texts.signupWhatsapp, { name: firstName, gym: req.gym.name, link: url, days: SIGNUP_DAYS }),
+        message: fillText(texts.signupWhatsapp, { name: firstName, gym: gymLabel(req.gym), link: url, days: SIGNUP_DAYS }),
       });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
@@ -986,7 +998,7 @@ module.exports = function registerGym(app, deps) {
       const x = await signupLink(req.params.token);
       if (!x) return res.status(404).json({ success: false, error: texts.signupInvalid, texts });
       const n = splitName(x.link.name);
-      res.json({ success: true, gymName: x.gym.name, firstName: n.firstName, lastName: n.lastName, phone: x.link.phone, texts });
+      res.json({ success: true, gymName: gymLabel(x.gym), firstName: n.firstName, lastName: n.lastName, phone: x.link.phone, texts });
     } catch (e) { res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
   });
   app.post('/api/gym/signup/:token', loginLimiter, upload.single('photo'), async (req, res) => {
@@ -1037,7 +1049,7 @@ module.exports = function registerGym(app, deps) {
       }
       logAction(gym._id, r.insertedId, 'self_enroll', 'member', { results: panel.results });
       dbg(gym._id, 'self_signup', { member: String(r.insertedId), photoOk, results: panel.results });
-      res.json({ success: true, firstName: m.firstName, gymName: gym.name, photoOk });
+      res.json({ success: true, firstName: m.firstName, gymName: gymLabel(gym), photoOk });
     } catch (e) {
       if (claimed) { try { const d = await database(); await d.collection('gym_signup_links').updateOne({ _id: claimed, memberId: { $exists: false } }, { $set: { usedAt: null } }); } catch (e2) {} }
       dbg(null, 'self_signup_error', { error: e.message });
@@ -1149,6 +1161,8 @@ module.exports = function registerGym(app, deps) {
     codesButton: 'קוד חדש',
     codesEmpty: 'אין קודי כניסה קבועים.',
     // Guest entry by face: the guest gets a one-time selfie link (gym-guest.html). Placeholders: {gym} {name} {date} {start} {end} {link}.
+    guestCodeWhatsapp: 'שלום {name}, קוד הכניסה שלך ל{gym}: {pin}. תקף ב-{date} בין {start}-{end}{once}.',
+    guestCodeOnce: ', לכניסה אחת',
     guestFaceWhatsapp: 'שלום {name}, כדי להיכנס ל{gym} בזיהוי פנים ב-{date} בין {start}-{end}, צלמו תמונה בקישור: {link}',
     guestFaceTitle: 'צילום תמונה לכניסה',
     guestFaceIntro: 'שלום {name}, הדלת ב{gym} תיפתח לך בזיהוי פנים ב-{date} בין {start}-{end}. אחרי זה התמונה נמחקת מהדלת.',
@@ -1349,7 +1363,7 @@ module.exports = function registerGym(app, deps) {
   const heDate = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
   const guestFaceUrl = (req, token) => `${(process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/gym-guest.html?t=${token}`;
   const guestVars = (g, gymName, link) => ({ name: g.name, gym: gymName || '', date: heDate(g.date), start: g.start, end: g.end, link: link || '' });
-  function guestFaceWaText(req, g, texts) { return fillText(texts.guestFaceWhatsapp, guestVars(g, req.gym && req.gym.name, guestFaceUrl(req, g.faceToken))); }
+  function guestFaceWaText(req, g, texts) { return fillText(texts.guestFaceWhatsapp, guestVars(g, gymLabel(req.gym), guestFaceUrl(req, g.faceToken))); }
   async function guestByFaceToken(token) {
     if (!/^[a-f0-9]{32}$/.test(String(token || ''))) return null;
     const d = await database();
@@ -1363,10 +1377,10 @@ module.exports = function registerGym(app, deps) {
     const texts = await gymTexts();
     const x = await guestByFaceToken(req.params.token);
     if (!x) return res.status(404).json({ success: false, error: texts.guestFaceInvalid, texts });
-    const v = guestVars(x.g, x.gym.name);
+    const v = guestVars(x.g, gymLabel(x.gym));
     const out = {};
     ['guestFaceTitle', 'guestFaceIntro', 'guestFaceTips', 'guestFaceButton', 'guestFaceConsent', 'guestFaceDoneTitle', 'guestFaceDoneBody'].forEach(k => { out[k] = fillText(texts[k], v); });
-    res.json({ success: true, gymName: x.gym.name, name: x.g.name, texts: out });
+    res.json({ success: true, gymName: gymLabel(x.gym), name: x.g.name, texts: out });
   });
   app.post('/api/gym/guest-face/:token', loginLimiter, upload.single('photo'), async (req, res) => {
     try {
@@ -1568,7 +1582,7 @@ module.exports = function registerGym(app, deps) {
           status: 'active', createdAt: new Date(), createdBy: req.gymUser };
         const ins = await d.collection('gym_guests').insertOne(doc);
         logAction(gymId, null, 'guest_create', req.gymUser, { name, date, start, end, oneTime, method: 'face' });
-        return res.json({ success: true, id: String(ins.insertedId), method: 'face', label, date, start, end, oneTime, gymName: req.gym.name,
+        return res.json({ success: true, id: String(ins.insertedId), method: 'face', label, date, start, end, oneTime, gymName: gymLabel(req.gym),
           link: guestFaceUrl(req, doc.faceToken), waText: guestFaceWaText(req, doc, await gymTexts()) });
       }
 
@@ -1613,7 +1627,7 @@ module.exports = function registerGym(app, deps) {
       const d = await database();
       const ins = await d.collection('gym_guests').insertOne({ gymId, name, phone, date, start, end, oneTime, pin, label, panels, status: 'active', createdAt: new Date(), createdBy: req.gymUser });
       logAction(gymId, null, 'guest_create', req.gymUser, { name, date, start, end, oneTime });
-      res.json({ success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: req.gym.name, results });
+      res.json({ success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: gymLabel(req.gym), results });
     } catch (e) { dbg(gymId, 'guest_error', { error: e.message }); res.status(500).json({ success: false, error: e.message }); }
   });
 
@@ -1690,7 +1704,7 @@ module.exports = function registerGym(app, deps) {
     res.json({
       success: true, logDaysOptions: LOG_DAYS_OPTIONS.map(v => ({ days: v, label: logPeriodHe(v) })), logDaysDefault: LOG_DAYS_DEFAULT,
       lastPrune: (prune && prune.value) || null, pruneHours: [PRUNE_FROM_HOUR, PRUNE_TO_HOUR],
-      gyms: gyms.map(g => ({ id: String(g._id), name: g.name, address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null, logDays: logDaysOf(g), log: logs[String(g._id)] })),
+      gyms: gyms.map(g => ({ id: String(g._id), name: g.name, displayName: g.displayName || '', address: g.address || '', loginPhone: g.loginPhone, plainPassword: g.plainPassword, panels: g.panels || [], disabled: !!g.disabled, members: cm[String(g._id)] || 0, createdAt: g.createdAt, lastLogin: g.lastLogin || null, logDays: logDaysOf(g), log: logs[String(g._id)] })),
     });
   });
 
@@ -1727,6 +1741,7 @@ module.exports = function registerGym(app, deps) {
       const d = await database();
       const set = {};
       if (req.body.name !== undefined) set.name = String(req.body.name).trim().slice(0, 80);
+      if (req.body.displayName !== undefined) set.displayName = String(req.body.displayName).trim().slice(0, 60);
       if (req.body.disabled !== undefined) set.disabled = !!req.body.disabled;
       if (req.body.logDays !== undefined) {
         const n = Number(req.body.logDays);
