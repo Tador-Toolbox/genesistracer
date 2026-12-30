@@ -334,10 +334,10 @@ async function webhookFlow() {
   try { w = await api('/api/gym/webhook', { method: 'POST', body: { action: 'get', create: true } }); } catch (e) { return toast(e.message); }
   const render = (bg, close) => {
     bg.querySelector('.modal').innerHTML = `<h2>Codewebhook</h2>
-      <p style="margin:0">כל פתיחה של הקישור מנפיקה קוד חדש בן 4 ספרות לכל הדלתות, תקף מעכשיו עד 23:59 היום לכניסה אחת.</p>
+      <p style="margin:0">קישור לחברת האפליקציה. כל קריאה לקישור יוצרת קוד חדש בן 4 ספרות לכל הדלתות, תקף מעכשיו עד 23:59 היום לכניסה אחת, ומחזירה את הקוד בלבד כטקסט, למשל: 4821</p>
       ${w.enabled ? `<input class="in" readonly dir="ltr" value="${esc(w.url)}" onclick="this.select()">
-        <p class="small" style="margin:0">היום נוצרו ${w.usedToday} מתוך ${w.dailyMax} קודים. מי שיש לו את הקישור יכול לקבל קוד, אז שתפו אותו רק עם מי שצריך. הקודים מופיעים ברשימת האורחים.</p>
-        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-close>סגירה</button><button class="btn" id="whOff">כיבוי הקישור</button><button class="btn" id="whNew">קישור חדש</button><button class="btn" id="whCopy">העתקה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(w.url)}" target="_blank" rel="noopener" id="whOpen">הנפקת קוד עכשיו</a></div>`
+        <p class="small" style="margin:0">היום נוצרו ${w.usedToday} מתוך ${w.dailyMax} קודים. מי שיש לו את הקישור יכול לקבל קוד, אז תנו אותו רק לחברת האפליקציה. הקודים מופיעים ברשימת האורחים, ואפשר לבטל שם קוד.</p>
+        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-close>סגירה</button><button class="btn" id="whOff">כיבוי הקישור</button><button class="btn" id="whNew">קישור חדש</button><button class="btn" id="whCopy">העתקה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(w.url)}" target="_blank" rel="noopener" id="whOpen" title="פותח את הקישור ויוצר קוד אמיתי">בדיקה (יוצר קוד)</a></div>`
       : `<p class="small" style="margin:0">הקישור כבוי.</p><div class="acts"><button class="btn" data-close>סגירה</button><button class="btn primary" id="whOn">הפעלת הקישור</button></div>`}`;
     bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { close(); loadGuestCard(); }));
     const act = (id, action, ask) => { const b = bg.querySelector(id); if (b) b.addEventListener('click', async () => {

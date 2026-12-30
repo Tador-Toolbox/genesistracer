@@ -1198,10 +1198,7 @@ module.exports = function registerGym(app, deps) {
     // Guest entry by face: the guest gets a one-time selfie link (gym-guest.html). Placeholders: {gym} {name} {date} {start} {end} {link}.
     guestCodeWhatsapp: 'שלום {name}, קוד הכניסה שלך ל{gym}: {pin}. תקף ב-{date} בין {start}-{end}{once}.',
     guestCodeOnce: ', לכניסה אחת',
-    // Codewebhook page (gym/randomcode.html). Placeholders: {gym} {date} {until}.
-    webhookTitle: 'קוד כניסה ל{gym}',
-    webhookValid: 'הקוד תקף היום, {date}, עד {until}, לכניסה אחת. מקלידים אותו בקודן של הדלת.',
-    webhookShare: 'קוד הכניסה שלך ל{gym}: {pin}. תקף היום עד {until}, לכניסה אחת. מקלידים אותו בקודן של הדלת.',
+    // Codewebhook plain-text answers (the app company reads them). The success answer is the code alone.
     webhookLimit: 'הגעתם למספר הקודים המרבי להיום. פנו לצוות חדר הכושר.',
     webhookInvalid: 'הקישור לא בתוקף. פנו לצוות חדר הכושר.',
     guestFaceWhatsapp: 'שלום {name}, כדי להיכנס ל{gym} בזיהוי פנים ב-{date} בין {start}-{end}, צלמו תמונה בקישור: {link}',
@@ -1673,10 +1670,10 @@ module.exports = function registerGym(app, deps) {
       return R(200, { success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: gymLabel(gym), results });
     } catch (e) { dbg(gymId, 'guest_error', { error: e.message }); return R(500, { success: false, error: e.message }); }
   }
-  // 🔗 Codewebhook: a secret per-gym link (gym/randomcode.html?k=TOKEN). Each open issues a new 4-digit code valid
-  // from now until 23:59 today, for one entry, on every door. Limited per day (WEBHOOK_DAILY_MAX), logged as a guest
-  // ("Codewebhook HH:MM"), and the gym can make a new link (the old one stops) or turn it off.
-  const WEBHOOK_DAILY_MAX = 30;
+  // 🔗 Codewebhook: a secret per-gym link (gym/randomcode.html?k=TOKEN) for the app company's system. Each call issues a
+  // new 4-digit code valid from now until 23:59 today, for one entry, on every door, and answers with the code as plain
+  // text. Limited per day (WEBHOOK_DAILY_MAX), listed as a guest ("Codewebhook HH:MM"); the gym can renew or turn off the link.
+  const WEBHOOK_DAILY_MAX = 100;
   const nowHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   // the address the gym used to open the portal (e.g. genesis.tador.com), so the link carries the domain they know
   const webhookUrl = (req, token) => `${req.protocol}://${req.get('host')}/gym/randomcode.html?k=${token}`;
@@ -1701,27 +1698,30 @@ module.exports = function registerGym(app, deps) {
       res.json({ success: true, ...(await webhookInfo(req, { ...gym, webhook: wh })) });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
-  app.post('/api/gym/webhook-code', loginLimiter, async (req, res) => {
+  // GET /gym/randomcode.html?k=KEY → plain text. Success: the code alone, e.g. "4821" (HTTP 200).
+  // Errors are plain text too: 404 bad / turned-off link, 429 daily limit, 502 door offline.
+  // (No file by this name in public/, so this route answers; express.static would otherwise win.)
+  app.get('/gym/randomcode.html', loginLimiter, async (req, res) => {
+    const text = (status, body) => res.status(status).set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).send(body);
     const texts = await gymTexts();
     try {
-      const k = String(req.body.k || '');
-      if (!/^[a-f0-9]{32}$/.test(k)) return res.status(404).json({ success: false, error: texts.webhookInvalid });
+      const k = String(req.query.k || '');
+      if (!/^[a-f0-9]{32}$/.test(k)) return text(404, texts.webhookInvalid);
       const d = await database();
       const gym = await d.collection('gyms').findOne({ 'webhook.token': k, 'webhook.enabled': true });
-      if (!gym || gym.disabled) return res.status(404).json({ success: false, error: texts.webhookInvalid });
+      if (!gym || gym.disabled) return text(404, texts.webhookInvalid);
       const today = todayStr();
       const used = await d.collection('gym_guests').countDocuments({ gymId: gym._id, source: 'webhook', date: today });
-      if (used >= WEBHOOK_DAILY_MAX) { dbg(gym._id, 'webhook_limit', { used }); return res.status(429).json({ success: false, error: texts.webhookLimit }); }
+      if (used >= WEBHOOK_DAILY_MAX) { dbg(gym._id, 'webhook_limit', { used }); return text(429, texts.webhookLimit); }
       const hm = nowHM();
-      if (hm >= '23:59') return res.status(400).json({ success: false, error: texts.webhookInvalid });
+      if (hm >= '23:59') return text(404, texts.webhookInvalid);
       req.gym = gym;
       const r = await createGuest(req, gym, 'Codewebhook', { name: 'Codewebhook ' + hm, date: today, start: hm, end: '23:59', oneTime: true });
-      if (r.status !== 200) return res.status(r.status).json({ success: false, error: r.json.error || 'הקוד לא נוצר' });
+      if (r.status !== 200) return text(r.status === 400 ? 400 : 502, r.json.error || 'הקוד לא נוצר');
       await d.collection('gym_guests').updateOne({ _id: oid(r.json.id) }, { $set: { source: 'webhook' } });
-      const vars = { gym: gymLabel(gym), date: `${today.slice(8, 10)}/${today.slice(5, 7)}/${today.slice(0, 4)}`, until: '23:59' };
-      res.json({ success: true, pin: r.json.pin, gymName: gymLabel(gym), title: fillText(texts.webhookTitle, vars), valid: fillText(texts.webhookValid, vars),
-        share: fillText(texts.webhookShare, { ...vars, pin: r.json.pin }) });
-    } catch (e) { dbg(null, 'webhook_error', { error: e.message }); res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
+      dbg(gym._id, 'webhook_code', { at: hm });
+      return text(200, String(r.json.pin));
+    } catch (e) { dbg(null, 'webhook_error', { error: e.message }); return text(500, 'שגיאה. נסו שוב.'); }
   });
 
   app.post('/api/gym/guests', gymAuth, async (req, res) => {
