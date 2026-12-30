@@ -285,6 +285,7 @@ async function viewDashboard() {
     $('#guestBtn') && $('#guestBtn').addEventListener('click', guestFlow);
     $('#doorCheck') && $('#doorCheck').addEventListener('click', checkDoors);
     $('#dgNew') && $('#dgNew').addEventListener('click', guestFlow);
+    $('#dgHook') && $('#dgHook').addEventListener('click', webhookFlow);
     $('#dnEdit') && $('#dnEdit').addEventListener('click', displayNameFlow);
     loadGuestCard();
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openDoor(b.dataset.open, b.dataset.label)));
@@ -306,7 +307,7 @@ async function viewDashboard() {
         ${insideCard}
         <section class="card"><h2 style="margin-bottom:8px">פגי תוקף השבוע</h2>${exp}${c.expiring > j.expiring.length ? `<a href="#members" style="font-size:14px;text-decoration:underline">כל ${c.expiring} המנויים</a>` : ''}</section>
         <section class="card"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="doorCheck">בדיקת חיבור</button></div>${doors}</section>
-        <section class="card"><div class="sec-head"><h2>${esc(tx('dashGuestTitle', 'כניסת אורח'))}</h2><button class="btn primary" id="dgNew">${esc(tx('dashGuestButton', 'אורח חדש'))}</button></div>
+        <section class="card"><div class="sec-head"><h2>${esc(tx('dashGuestTitle', 'כניסת אורח'))}</h2><span style="display:flex;gap:6px"><button class="btn" id="dgHook" title="קישור שמנפיק קוד כניסה יומי">Codewebhook</button><button class="btn primary" id="dgNew">${esc(tx('dashGuestButton', 'אורח חדש'))}</button></span></div>
           <div id="guestCardList"><div class="small">טוען…</div></div>
           <p class="small" style="margin:10px 0 0">${esc(tx('dashGuestNote', ''))} <a href="#guests" style="text-decoration:underline">${esc(tx('dashGuestAll', 'לכל האורחים'))}</a></p></section>
       </div>
@@ -326,6 +327,28 @@ function displayNameFlow() {
       close(); toast('השם נשמר'); route();
     } catch (e) { $('#dnErr', bg).textContent = e.message; }
   }));
+}
+// ---------- 🔗 Codewebhook: a secret link that issues a code for today (one entry, until 23:59) each time it opens ----------
+async function webhookFlow() {
+  let w;
+  try { w = await api('/api/gym/webhook', { method: 'POST', body: { action: 'get', create: true } }); } catch (e) { return toast(e.message); }
+  const render = (bg, close) => {
+    bg.querySelector('.modal').innerHTML = `<h2>Codewebhook</h2>
+      <p style="margin:0">כל פתיחה של הקישור מנפיקה קוד חדש בן 4 ספרות לכל הדלתות, תקף מעכשיו עד 23:59 היום לכניסה אחת.</p>
+      ${w.enabled ? `<input class="in" readonly dir="ltr" value="${esc(w.url)}" onclick="this.select()">
+        <p class="small" style="margin:0">היום נוצרו ${w.usedToday} מתוך ${w.dailyMax} קודים. מי שיש לו את הקישור יכול לקבל קוד, אז שתפו אותו רק עם מי שצריך. הקודים מופיעים ברשימת האורחים.</p>
+        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-close>סגירה</button><button class="btn" id="whOff">כיבוי הקישור</button><button class="btn" id="whNew">קישור חדש</button><button class="btn" id="whCopy">העתקה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(w.url)}" target="_blank" rel="noopener" id="whOpen">הנפקת קוד עכשיו</a></div>`
+      : `<p class="small" style="margin:0">הקישור כבוי.</p><div class="acts"><button class="btn" data-close>סגירה</button><button class="btn primary" id="whOn">הפעלת הקישור</button></div>`}`;
+    bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { close(); loadGuestCard(); }));
+    const act = (id, action, ask) => { const b = bg.querySelector(id); if (b) b.addEventListener('click', async () => {
+      if (ask && !await confirmBox(ask, 'Codewebhook', true)) return;
+      try { w = await api('/api/gym/webhook', { method: 'POST', body: { action } }); toast('עודכן'); } catch (e) { toast(e.message); }
+      openModal('', render);
+    }); };
+    act('#whOn', 'enable'); act('#whOff', 'disable', 'לכבות את הקישור? מי שינסה לפתוח אותו לא יקבל קוד.'); act('#whNew', 'rotate', 'ליצור קישור חדש? הקישור הקודם יפסיק לעבוד.');
+    const c = bg.querySelector('#whCopy'); if (c) c.addEventListener('click', async () => { try { await navigator.clipboard.writeText(w.url); toast('הקישור הועתק'); } catch (e) { toast('לא ניתן להעתיק'); } });
+  };
+  openModal('', render);
 }
 // ---------- 🎟️ dashboard guest card: active one-time guest codes, WhatsApp + cancel ----------
 async function loadGuestCard() {
@@ -566,7 +589,7 @@ function monthsEndISO(start, months) {
 }
 
 // ---------- MEMBER CARD ----------
-const ACTION = { display_name: 'שינוי השם ללקוחות', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
+const ACTION = { webhook_enable: 'Codewebhook הופעל', webhook_disable: 'Codewebhook כובה', webhook_rotate: 'Codewebhook קישור חדש', webhook_get: 'Codewebhook', display_name: 'שינוי השם ללקוחות', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
 async function viewMember(id) {
   const j = await api('/api/gym/members/' + encodeURIComponent(id));
   const m = j.member, p = j.plan;

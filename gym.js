@@ -1198,6 +1198,11 @@ module.exports = function registerGym(app, deps) {
     // Guest entry by face: the guest gets a one-time selfie link (gym-guest.html). Placeholders: {gym} {name} {date} {start} {end} {link}.
     guestCodeWhatsapp: 'שלום {name}, קוד הכניסה שלך ל{gym}: {pin}. תקף ב-{date} בין {start}-{end}{once}.',
     guestCodeOnce: ', לכניסה אחת',
+    // Codewebhook page (gym/randomcode.html). Placeholders: {gym} {date} {until}.
+    webhookTitle: 'קוד כניסה ל{gym}',
+    webhookValid: 'הקוד תקף היום, {date}, עד {until}, לכניסה אחת. מקלידים אותו בקודן של הדלת.',
+    webhookLimit: 'הגעתם למספר הקודים המרבי להיום. פנו לצוות חדר הכושר.',
+    webhookInvalid: 'הקישור לא בתוקף. פנו לצוות חדר הכושר.',
     guestFaceWhatsapp: 'שלום {name}, כדי להיכנס ל{gym} בזיהוי פנים ב-{date} בין {start}-{end}, צלמו תמונה בקישור: {link}',
     guestFaceTitle: 'צילום תמונה לכניסה',
     guestFaceIntro: 'שלום {name}, הדלת ב{gym} תיפתח לך בזיהוי פנים ב-{date} בין {start}-{end}. אחרי זה התמונה נמחקת מהדלת.',
@@ -1590,34 +1595,36 @@ module.exports = function registerGym(app, deps) {
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
 
-  app.post('/api/gym/guests', gymAuth, async (req, res) => {
-    const gymId = req.gym._id;
+  // Create a guest (code or face). Used by the portal's "כניסת אורח" and by the Codewebhook page. Returns { status, json }.
+  async function createGuest(req, gym, gymUser, input) {
+    const R = (status, json) => ({ status, json });
+    const gymId = gym._id;
     try {
-      const name = String(req.body.name || '').trim().slice(0, 30);
-      const phone = cleanPhone(req.body.phone);
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(req.body.date || '') ? req.body.date : todayStr();
+      const name = String(input.name || '').trim().slice(0, 30);
+      const phone = cleanPhone(input.phone);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ? input.date : todayStr();
       const hm = (v) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? v : null);
-      const start = hm(req.body.start) || '00:00', end = hm(req.body.end) || '23:59';
-      const oneTime = req.body.oneTime !== false;
-      if (!name) return res.status(400).json({ success: false, error: 'חסר שם האורח' });
-      if (phone && !/^05\d{8}$/.test(phone)) return res.status(400).json({ success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
-      if (date < todayStr()) return res.status(400).json({ success: false, error: 'התאריך כבר עבר' });
-      if (start >= end) return res.status(400).json({ success: false, error: 'שעת הסיום חייבת להיות אחרי שעת ההתחלה' });
-      if (jerusalemMs(date, ...end.split(':').map(Number), 59) < Date.now()) return res.status(400).json({ success: false, error: 'שעת הסיום כבר עברה' });
-      const doors = (req.gym.panels || []).map(p => p.mac);
-      if (!doors.length) return res.status(400).json({ success: false, error: 'לא הוגדרו דלתות' });
+      const start = hm(input.start) || '00:00', end = hm(input.end) || '23:59';
+      const oneTime = input.oneTime !== false;
+      if (!name) return R(400, { success: false, error: 'חסר שם האורח' });
+      if (phone && !/^05\d{8}$/.test(phone)) return R(400, { success: false, error: 'מספר טלפון לא תקין: נייד בן 10 ספרות שמתחיל ב-05' });
+      if (date < todayStr()) return R(400, { success: false, error: 'התאריך כבר עבר' });
+      if (start >= end) return R(400, { success: false, error: 'שעת הסיום חייבת להיות אחרי שעת ההתחלה' });
+      if (jerusalemMs(date, ...end.split(':').map(Number), 59) < Date.now()) return R(400, { success: false, error: 'שעת הסיום כבר עברה' });
+      const doors = (gym.panels || []).map(p => p.mac);
+      if (!doors.length) return R(400, { success: false, error: 'לא הוגדרו דלתות' });
       const label = `אורח ${name} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
       // Face guest: nothing goes to the panel yet. The guest gets a one-time selfie link that works until the window ends.
-      if (req.body.method === 'face') {
-        if (!/^05\d{8}$/.test(phone)) return res.status(400).json({ success: false, error: 'לכניסה בזיהוי פנים צריך טלפון נייד, כדי לשלוח לאורח קישור לצילום' });
+      if (input.method === 'face') {
+        if (!/^05\d{8}$/.test(phone)) return R(400, { success: false, error: 'לכניסה בזיהוי פנים צריך טלפון נייד, כדי לשלוח לאורח קישור לצילום' });
         const d = await database();
         const doc = { gymId, name, phone, date, start, end, oneTime, label, method: 'face', faceStatus: 'waiting', panels: {},
           faceToken: crypto.randomBytes(16).toString('hex'), faceTokenExpires: new Date(guestEndMs({ date, end })),
-          status: 'active', createdAt: new Date(), createdBy: req.gymUser };
+          status: 'active', createdAt: new Date(), createdBy: gymUser };
         const ins = await d.collection('gym_guests').insertOne(doc);
-        logAction(gymId, null, 'guest_create', req.gymUser, { name, date, start, end, oneTime, method: 'face' });
-        return res.json({ success: true, id: String(ins.insertedId), method: 'face', label, date, start, end, oneTime, gymName: gymLabel(req.gym),
+        logAction(gymId, null, 'guest_create', gymUser, { name, date, start, end, oneTime, method: 'face' });
+        return R(200, { success: true, id: String(ins.insertedId), method: 'face', label, date, start, end, oneTime, gymName: gymLabel(gym),
           link: guestFaceUrl(req, doc.faceToken), waText: guestFaceWaText(req, doc, await gymTexts()) });
       }
 
@@ -1630,10 +1637,10 @@ module.exports = function registerGym(app, deps) {
           (list?.data?.list || []).forEach(a => { if (a.type === 'password') usedPins.add(String(a.content)); });
         } catch (e) { results.push({ mac, error: e.message }); }
       }
-      if (!Object.keys(conns).length) return res.status(502).json({ success: false, error: results[0]?.error || 'הפנל לא מחובר', results });
+      if (!Object.keys(conns).length) return R(502, { success: false, error: results[0]?.error || 'הפנל לא מחובר', results });
       let pin = null;
       for (let i = 0; i < 50 && !pin; i++) { const c = String(crypto.randomInt(1000, 10000)); if (!usedPins.has(c)) pin = c; }
-      if (!pin) return res.status(500).json({ success: false, error: 'לא נמצא קוד פנוי' });
+      if (!pin) return R(500, { success: false, error: 'לא נמצא קוד פנוי' });
 
       const body = {
         label, password: pin,
@@ -1658,12 +1665,66 @@ module.exports = function registerGym(app, deps) {
         } catch (e) { r.error = e.message; }
         results.push(r);
       }
-      if (!Object.keys(panels).length) return res.status(502).json({ success: false, error: results.find(r => r.error)?.error || 'הקוד לא נוצר', results });
+      if (!Object.keys(panels).length) return R(502, { success: false, error: results.find(r => r.error)?.error || 'הקוד לא נוצר', results });
       const d = await database();
-      const ins = await d.collection('gym_guests').insertOne({ gymId, name, phone, date, start, end, oneTime, pin, label, panels, status: 'active', createdAt: new Date(), createdBy: req.gymUser });
-      logAction(gymId, null, 'guest_create', req.gymUser, { name, date, start, end, oneTime });
-      res.json({ success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: gymLabel(req.gym), results });
-    } catch (e) { dbg(gymId, 'guest_error', { error: e.message }); res.status(500).json({ success: false, error: e.message }); }
+      const ins = await d.collection('gym_guests').insertOne({ gymId, name, phone, date, start, end, oneTime, pin, label, panels, status: 'active', createdAt: new Date(), createdBy: gymUser });
+      logAction(gymId, null, 'guest_create', gymUser, { name, date, start, end, oneTime });
+      return R(200, { success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: gymLabel(gym), results });
+    } catch (e) { dbg(gymId, 'guest_error', { error: e.message }); return R(500, { success: false, error: e.message }); }
+  }
+  // 🔗 Codewebhook: a secret per-gym link (gym/randomcode.html?k=TOKEN). Each open issues a new 4-digit code valid
+  // from now until 23:59 today, for one entry, on every door. Limited per day (WEBHOOK_DAILY_MAX), logged as a guest
+  // ("Codewebhook HH:MM"), and the gym can make a new link (the old one stops) or turn it off.
+  const WEBHOOK_DAILY_MAX = 30;
+  const nowHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  // the address the gym used to open the portal (e.g. genesis.tador.com), so the link carries the domain they know
+  const webhookUrl = (req, token) => `${req.protocol}://${req.get('host')}/gym/randomcode.html?k=${token}`;
+  async function webhookInfo(req, gym) {
+    const d = await database();
+    const wh = gym.webhook || {};
+    const usedToday = await d.collection('gym_guests').countDocuments({ gymId: gym._id, source: 'webhook', date: todayStr() });
+    return { enabled: !!wh.enabled, url: wh.token ? webhookUrl(req, wh.token) : '', dailyMax: WEBHOOK_DAILY_MAX, usedToday };
+  }
+  app.post('/api/gym/webhook', gymAuth, async (req, res) => {
+    try {
+      const d = await database();
+      const gym = req.gym; let wh = gym.webhook || {};
+      const action = String(req.body.action || 'get');
+      if (action === 'enable' || (action === 'get' && !wh.token && req.body.create)) wh = { ...wh, enabled: true, token: wh.token || crypto.randomBytes(16).toString('hex') };
+      if (action === 'disable') wh = { ...wh, enabled: false };
+      if (action === 'rotate') wh = { ...wh, enabled: true, token: crypto.randomBytes(16).toString('hex') };
+      if (action !== 'get' || req.body.create) {
+        await d.collection('gyms').updateOne({ _id: gym._id }, { $set: { webhook: { ...wh, updatedAt: new Date() } } });
+        logAction(gym._id, null, 'webhook_' + action, req.gymUser, {});
+      }
+      res.json({ success: true, ...(await webhookInfo(req, { ...gym, webhook: wh })) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/gym/webhook-code', loginLimiter, async (req, res) => {
+    const texts = await gymTexts();
+    try {
+      const k = String(req.body.k || '');
+      if (!/^[a-f0-9]{32}$/.test(k)) return res.status(404).json({ success: false, error: texts.webhookInvalid });
+      const d = await database();
+      const gym = await d.collection('gyms').findOne({ 'webhook.token': k, 'webhook.enabled': true });
+      if (!gym || gym.disabled) return res.status(404).json({ success: false, error: texts.webhookInvalid });
+      const today = todayStr();
+      const used = await d.collection('gym_guests').countDocuments({ gymId: gym._id, source: 'webhook', date: today });
+      if (used >= WEBHOOK_DAILY_MAX) { dbg(gym._id, 'webhook_limit', { used }); return res.status(429).json({ success: false, error: texts.webhookLimit }); }
+      const hm = nowHM();
+      if (hm >= '23:59') return res.status(400).json({ success: false, error: texts.webhookInvalid });
+      req.gym = gym;
+      const r = await createGuest(req, gym, 'Codewebhook', { name: 'Codewebhook ' + hm, date: today, start: hm, end: '23:59', oneTime: true });
+      if (r.status !== 200) return res.status(r.status).json({ success: false, error: r.json.error || 'הקוד לא נוצר' });
+      await d.collection('gym_guests').updateOne({ _id: oid(r.json.id) }, { $set: { source: 'webhook' } });
+      const vars = { gym: gymLabel(gym), date: `${today.slice(8, 10)}/${today.slice(5, 7)}/${today.slice(0, 4)}`, until: '23:59' };
+      res.json({ success: true, pin: r.json.pin, gymName: gymLabel(gym), title: fillText(texts.webhookTitle, vars), valid: fillText(texts.webhookValid, vars) });
+    } catch (e) { dbg(null, 'webhook_error', { error: e.message }); res.status(500).json({ success: false, error: 'שגיאה. נסו שוב.' }); }
+  });
+
+  app.post('/api/gym/guests', gymAuth, async (req, res) => {
+    const r = await createGuest(req, req.gym, req.gymUser, req.body);
+    res.status(r.status).json(r.json);
   });
 
   app.delete('/api/gym/guests/:id', gymAuth, async (req, res) => {
