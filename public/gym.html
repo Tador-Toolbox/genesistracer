@@ -58,7 +58,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:#FAFBFC}
 td .name{font-weight:500}
 .badge{border-radius:6px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap;display:inline-block}
 .b-active,.b-granted{background:#E3F4EC;color:#0B5C3B}.b-expiring{background:#FFF1D6;color:#7A4D00}
-.b-frozen{background:#E8EEF8;color:#1F3F75}.b-expired,.b-denied{background:#FDE8EA;color:#8F0A1A}.b-unknown{background:#EEF0F3;color:#3A404B}
+.b-frozen{background:#E8EEF8;color:#1F3F75}.b-issued{background:#EEF0FB;color:#3B3F8F}.b-expired,.b-denied{background:#FDE8EA;color:#8F0A1A}.b-unknown{background:#EEF0F3;color:#3A404B}
 .cred{font-size:13px;margin-inline-end:10px}.cred.on{color:#0B5C3B;font-weight:600}.cred.off{color:#6B717C;text-decoration:line-through}
 .pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:14px;color:var(--muted)}
 .empty{padding:28px 8px;text-align:center;color:var(--muted)}
@@ -134,7 +134,7 @@ let TOKEN = null; try { TOKEN = localStorage.getItem('gymToken'); } catch (e) {}
 let GYM = null;
 const STATUS = { active: 'פעיל', expiring: 'פג בקרוב', frozen: 'מוקפא', expired: 'לא בתוקף' };
 const METHOD = { face: 'פנים', card: 'כרטיס', pin: 'קוד', remote: 'פתיחה מרחוק', other: 'אחר' };
-const RESULT = { granted: 'נכנס', denied: 'נדחה', unknown: 'לא ידוע' };
+const RESULT = { granted: 'נכנס', denied: 'נדחה', unknown: 'לא ידוע', issued: 'הונפק קוד' };
 const DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
 
 async function api(path, opts = {}) {
@@ -184,7 +184,8 @@ function panelMsg(panel, okText) {
   return `${okText}. הפנל לא עודכן: ${bad[0] || panel.message}`;
 }
 // One column for the passage: נכנס / יצא (allowed, by door direction) or נדחה.
-const resultBadge = (r, dir) => {
+const resultBadge = (r, dir, code) => {
+  if (r === 'issued') return `<span class="badge b-issued">הונפק קוד${code ? ` <span dir="ltr">${esc(code)}</span>` : ''}</span>`;
   if (r === 'granted') return dir === 'out' ? '<span class="badge b-frozen">יצא</span>' : '<span class="badge b-granted">נכנס</span>';
   return `<span class="badge b-${esc(r)}">${esc(RESULT[r] || r)}</span>`;
 };
@@ -274,7 +275,7 @@ async function viewDashboard() {
   const j = await api('/api/gym/dashboard');
   const c = j.counts;
   const tile = (k, v, s) => `<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
-  const recent = j.recent.length ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>שעה</th><th>מנוי</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.recent.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${esc(e.name || 'לא מזוהה')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction)}</td></tr>`).join('')}</tbody></table></div>`
+  const recent = j.recent.length ? `<div class="tw"><table style="min-width:520px"><thead><tr><th>שעה</th><th>מנוי</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.recent.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${esc(e.name || 'לא מזוהה')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty">עדיין אין כניסות. לחצו "עדכון מהפנל" כדי למשוך את יומן הכניסות.</div>`;
   const exp = j.expiring.length ? `<div class="tw"><table><thead><tr><th>שם</th><th>טלפון</th><th>פג ב</th><th><span class="hidden">פעולה</span></th></tr></thead><tbody>${j.expiring.map(m => `<tr><td class="name"><a href="#member/${m.id}">${esc(m.firstName)} ${esc(m.lastName)}</a></td><td style="white-space:nowrap">${telLink(m.phone)}</td><td>${fmtDate(m.endDate).slice(0, 5)}</td><td><button class="btn" data-renew="${m.id}">חידוש</button></td></tr>`).join('')}</tbody></table></div>`
     : `<div class="empty">אין מנויים שפגים השבוע.</div>`;
@@ -604,7 +605,7 @@ async function viewMember(id) {
   const faceState = m.faceOnPanel ? 'פעיל בפנל' : (m.faceSaved ? (m.frozen ? 'הוסר מהפנל בזמן ההקפאה · יוחזר בהפשרה' : 'התמונה שמורה וממתינה לשליחה לפנל') : (m.enrollPending ? 'נשלח קישור למנוי · ממתין לתמונה' : 'אין תמונה בפנל'));
   const faceBtn = m.frozen && !m.faceOnPanel && !m.faceSaved ? `<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button>`
     : m.frozen ? '' : `<span style="display:flex;gap:8px;flex-wrap:wrap">${m.faceOnPanel ? '' : '<button class="btn" id="linkFaceBtn">שיוך פנים מהפנל</button><button class="btn" id="enrollBtn">קישור לצילום</button>'}<button class="btn" id="photoBtn">${m.faceOnPanel ? 'החלפת תמונה' : 'העלאת תמונה'}</button></span>`;
-  const hist = j.entries.length ? `<div class="tw"><table style="min-width:460px"><thead><tr><th>מועד</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין כניסות רשומות.</div>';
+  const hist = j.entries.length ? `<div class="tw"><table style="min-width:460px"><thead><tr><th>מועד</th><th>דלת</th><th>אמצעי</th><th>תוצאה</th></tr></thead><tbody>${j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין כניסות רשומות.</div>';
   const acts = j.actions.length ? j.actions.map(a => `<div class="small">${fmtDT(a.at)} · ${esc(ACTION[a.action] || a.action)} · ${esc(a.by || '')}</div>`).join('') : '<div class="small">אין פעולות.</div>';
   after(() => {
     $('#renewBtn').addEventListener('click', () => renewFlow(m.id));
@@ -885,7 +886,7 @@ async function viewLog() {
   const doors = (GYM && GYM.panels) || [];
   const sel = (id, cur, opts) => `<select class="in" id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const tot = (k, v) => `<div class="card" style="padding:14px 18px"><div class="small">${k}</div><div style="font-size:26px;font-weight:700;line-height:1.25">${v}</div></div>`;
-  const rows = j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${e.memberId ? `<a href="#member/${e.memberId}">${esc(e.name)}</a>` : esc(e.name || 'לא מזוהה')}</td><td>${esc(e.planName || '-')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction)}</td></tr>`).join('');
+  const rows = j.entries.map(e => `<tr><td>${fmtDT(e.time)}</td><td class="name">${e.memberId ? `<a href="#member/${e.memberId}">${esc(e.name)}</a>` : esc(e.name || 'לא מזוהה')}</td><td>${esc(e.planName || '-')}</td><td>${esc(e.door)}</td><td>${esc(METHOD[e.method] || e.method)}</td><td>${resultBadge(e.result, e.direction, e.code)}</td></tr>`).join('');
   const pages = Math.max(1, Math.ceil(j.total / j.pageSize));
   // Oldest date still kept (Israel time), e.g. keep 30 days on Dec 28 → Nov 28.
   const keepMin = j.keepFrom ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(j.keepFrom)) : '';
@@ -902,7 +903,7 @@ async function viewLog() {
     + `<section aria-label="סינון" class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
       <label class="f">מתאריך<input class="in" type="date" id="lgFrom" value="${logState.from}"${keepMin ? ` min="${keepMin}"` : ''}></label>
       <label class="f">עד תאריך<input class="in" type="date" id="lgTo" value="${logState.to}"${keepMin ? ` min="${keepMin}"` : ''}></label>
-      <label class="f">תוצאה${sel('lgRes', logState.result, [['all', 'הכל'], ['granted', 'אושר (נכנס/יצא)'], ['denied', 'נדחה']])}</label>
+      <label class="f">תוצאה${sel('lgRes', logState.result, [['all', 'הכל'], ['granted', 'אושר (נכנס/יצא)'], ['denied', 'נדחה'], ['issued', 'הונפק קוד']])}</label>
       <label class="f">אמצעי${sel('lgMet', logState.method, [['all', 'הכל'], ['face', 'פנים'], ['card', 'כרטיס'], ['pin', 'קוד'], ['remote', 'מרחוק']])}</label>
       <label class="f">דלת${sel('lgDoor', logState.door, [['all', 'כל הדלתות'], ...doors.map(d => [d.mac, esc(d.label)])])}</label>
       <label class="f" style="flex:1 1 200px">מנוי<input class="in" type="search" id="lgQ" placeholder="שם" value="${esc(logState.q)}"></label>

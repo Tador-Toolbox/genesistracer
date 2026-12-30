@@ -257,7 +257,7 @@ module.exports = function registerGym(app, deps) {
         .sort((a, b) => (a.endDate || '').localeCompare(b.endDate || ''))
         .slice(0, 8).map(m => publicMember(m, pm));
       const dayStart = new Date(jerusalemMs(todayStr(), 0, 0, 0));
-      const todayEntries = await d.collection('gym_entries').find({ gymId, time: { $gte: dayStart } }).toArray();
+      const todayEntries = await d.collection('gym_entries').find({ gymId, time: { $gte: dayStart }, result: { $ne: 'issued' } }).toArray();
       const byHour = {};
       todayEntries.forEach(e => {
         const h = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(e.time);
@@ -1096,7 +1096,7 @@ module.exports = function registerGym(app, deps) {
   function publicEntry(e) {
     return {
       id: String(e._id), time: e.time, name: e.name || '', memberId: e.memberId ? String(e.memberId) : null,
-      mac: e.mac, door: e.door || '', direction: e.direction || 'in', method: e.method || '', result: e.result || 'unknown', raw: undefined,
+      mac: e.mac, door: e.door || '', direction: e.direction || 'in', method: e.method || '', result: e.result || 'unknown', code: e.result === 'issued' ? (e.code || '') : undefined, raw: undefined,
     };
   }
   function methodOf(t) {
@@ -1173,7 +1173,7 @@ module.exports = function registerGym(app, deps) {
   const INSIDE_HOURS = 4;
   async function occupancy(gymId) {
     const d = await database();
-    const rows = await d.collection('gym_entries').find({ gymId, result: { $ne: 'denied' }, time: { $gte: new Date(Date.now() - INSIDE_HOURS * 3600000) }, name: { $ne: '' } }).sort({ time: 1 }).toArray();
+    const rows = await d.collection('gym_entries').find({ gymId, result: { $nin: ['denied', 'issued'] }, time: { $gte: new Date(Date.now() - INSIDE_HOURS * 3600000) }, name: { $ne: '' } }).sort({ time: 1 }).toArray();
     const last = {};
     rows.forEach(e => { last[e.memberId ? 'm' + e.memberId : 'n' + e.name] = e; });
     const people = Object.values(last).filter(e => e.direction !== 'out')
@@ -1294,7 +1294,7 @@ module.exports = function registerGym(app, deps) {
       const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : todayStr();
       const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : from;
       q.time = { $gte: new Date(jerusalemMs(from, 0, 0, 0)), $lte: new Date(jerusalemMs(to, 23, 59, 59)) };
-      if (['granted', 'denied', 'unknown'].includes(req.query.result)) q.result = req.query.result;
+      if (['granted', 'denied', 'unknown', 'issued'].includes(req.query.result)) q.result = req.query.result;
       if (req.query.method && req.query.method !== 'all') q.method = String(req.query.method);
       if (req.query.door && req.query.door !== 'all') q.mac = cleanMac(req.query.door);
       if (req.query.q) q.name = { $regex: String(req.query.q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
@@ -1302,7 +1302,7 @@ module.exports = function registerGym(app, deps) {
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);
       const size = 50;
       const rows = await d.collection('gym_entries').find(q).sort({ time: -1 }).skip((page - 1) * size).limit(size).toArray();
-      const all = await d.collection('gym_entries').find(q).project({ result: 1, time: 1 }).toArray();
+      const all = (await d.collection('gym_entries').find(q).project({ result: 1, time: 1 }).toArray()).filter(e => e.result !== 'issued');
       const byHour = {};
       all.forEach(e => { const h = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(e.time); byHour[h] = (byHour[h] || 0) + 1; });
       const peak = Object.entries(byHour).sort((a, b) => b[1] - a[1])[0];
@@ -1330,7 +1330,7 @@ module.exports = function registerGym(app, deps) {
       const fmt = new Intl.DateTimeFormat('he-IL', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' });
       const esc = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
       const METHOD_HE = { face: 'פנים', card: 'כרטיס', pin: 'קוד', remote: 'מרחוק', other: 'אחר' };
-      const RESULT_HE = { granted: 'נכנס', denied: 'נדחה', unknown: 'לא ידוע' };
+      const RESULT_HE = { granted: 'נכנס', denied: 'נדחה', unknown: 'לא ידוע', issued: 'הונפק קוד' };
       const lines = [['מועד', 'מנוי', 'דלת', 'אמצעי', 'תוצאה'].map(esc).join(',')]
         .concat(rows.map(r => [fmt.format(r.time), r.name || 'לא מזוהה', r.door, METHOD_HE[r.method] || r.method, RESULT_HE[r.result] || r.result].map(esc).join(',')));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -1388,7 +1388,7 @@ module.exports = function registerGym(app, deps) {
   // one entry only (valid_count 1). Same access-record body as the installer temp code.
   async function guestStatus(d, g) {
     if (g.status === 'cancelled') return 'cancelled';
-    const used = await d.collection('gym_entries').countDocuments({ gymId: g.gymId, name: g.label, result: { $ne: 'denied' } });
+    const used = await d.collection('gym_entries').countDocuments({ gymId: g.gymId, name: g.label, result: { $nin: ['denied', 'issued'] } });
     if (g.oneTime && used) return 'used';
     if (jerusalemMs(g.date, ...g.end.split(':').map(Number), 59) < Date.now()) return 'expired';
     return used ? 'active_used' : 'active';
@@ -1667,6 +1667,11 @@ module.exports = function registerGym(app, deps) {
       const d = await database();
       const ins = await d.collection('gym_guests').insertOne({ gymId, name, phone, date, start, end, oneTime, pin, label, panels, status: 'active', createdAt: new Date(), createdBy: gymUser });
       logAction(gymId, null, 'guest_create', gymUser, { name, date, start, end, oneTime });
+      // 📝 history: an "issued" row in the entry log (shown in the log, never counted as an entry)
+      try {
+        await d.collection('gym_entries').insertOne({ gymId, key: 'issued:' + String(ins.insertedId), mac: null, door: 'כל הדלתות', direction: 'in',
+          time: new Date(), name: label, memberId: null, method: 'pin', result: 'issued', code: pin, by: gymUser });
+      } catch (e) { dbg(gymId, 'issued_row_error', { error: e.message }); }
       return R(200, { success: true, id: String(ins.insertedId), pin, label, date, start, end, oneTime, gymName: gymLabel(gym), results });
     } catch (e) { dbg(gymId, 'guest_error', { error: e.message }); return R(500, { success: false, error: e.message }); }
   }
