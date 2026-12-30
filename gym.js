@@ -1204,6 +1204,9 @@ module.exports = function registerGym(app, deps) {
     // Guest entry by face: the guest gets a one-time selfie link (gym-guest.html). Placeholders: {gym} {name} {date} {start} {end} {link}.
     guestCodeWhatsapp: 'שלום {name}, קוד הכניסה שלך ל{gym}: {pin}. תקף ב-{date} בין {start}-{end}{once}.',
     guestCodeOnce: ', לכניסה אחת',
+    // Codewebhook window in the gym portal while a request waits for Tador / after Tador said no.
+    webhookPending: 'הבקשה נשלחה לתדאור וממתינה לאישור. הקישור יופיע כאן אחרי האישור.',
+    webhookRejected: 'תדאור לא אישרו את הבקשה. אפשר לשלוח בקשה חדשה או לפנות לתדאור.',
     // Codewebhook plain-text answers (the app company reads them). The success answer is the code alone.
     webhookLimit: 'הגעתם למספר הקודים המרבי להיום. פנו לצוות חדר הכושר.',
     webhookInvalid: 'הקישור לא בתוקף. פנו לצוות חדר הכושר.',
@@ -1690,25 +1693,65 @@ module.exports = function registerGym(app, deps) {
   const nowHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   // the address the gym used to open the portal (e.g. genesis.tador.com), so the link carries the domain they know
   const webhookUrl = (req, token) => `${req.protocol}://${req.get('host')}/gym/randomcode.html?k=${token}`;
+  // Approval by Tador: a new link, a new link in place of the old one, or turning the link on again waits in the manager
+  // panel (רשימות דיירים › בקשות Codewebhook). Until it's approved the link makes no codes and the gym doesn't see it.
+  // A link that was on before approvals existed (no status) counts as approved. Turning the link off needs no approval.
+  const webhookStatus = (wh) => (wh && wh.status) || (wh && wh.enabled ? 'approved' : 'none');
+  const webhookLive = (wh) => !!(wh && wh.enabled && webhookStatus(wh) === 'approved');
   async function webhookInfo(req, gym) {
     const d = await database();
     const wh = gym.webhook || {};
     const usedToday = await d.collection('gym_guests').countDocuments({ gymId: gym._id, source: 'webhook', date: todayStr() });
-    return { enabled: !!wh.enabled, url: wh.token ? webhookUrl(req, wh.token) : '', dailyMax: WEBHOOK_DAILY_MAX, usedToday };
+    const status = webhookStatus(wh);
+    return { status, enabled: webhookLive(wh), url: webhookLive(wh) ? webhookUrl(req, wh.token) : '', requestedAt: wh.requestedAt || null,
+      requestKind: wh.requestKind || '', decidedAt: wh.decidedAt || null, dailyMax: WEBHOOK_DAILY_MAX, usedToday };
   }
   app.post('/api/gym/webhook', gymAuth, async (req, res) => {
     try {
       const d = await database();
-      const gym = req.gym; let wh = gym.webhook || {};
+      const gym = req.gym; let wh = { ...(gym.webhook || {}) };
+      const status = webhookStatus(wh);
       const action = String(req.body.action || 'get');
-      if (action === 'enable' || (action === 'get' && !wh.token && req.body.create)) wh = { ...wh, enabled: true, token: wh.token || crypto.randomBytes(16).toString('hex') };
-      if (action === 'disable') wh = { ...wh, enabled: false };
-      if (action === 'rotate') wh = { ...wh, enabled: true, token: crypto.randomBytes(16).toString('hex') };
-      if (action !== 'get' || req.body.create) {
+      const request = (kind, newToken) => ({ ...wh, token: newToken || wh.token || crypto.randomBytes(16).toString('hex'), enabled: false,
+        status: 'pending', requestKind: kind, requestedAt: new Date(), requestedBy: req.gymUser });
+      let changed = true;
+      if (action === 'get' && req.body.create && status === 'none') wh = request('new');
+      else if (action === 'rotate' && status !== 'pending') wh = request('rotate', crypto.randomBytes(16).toString('hex'));   // the old link stops now
+      else if (action === 'enable' && ['off', 'rejected'].includes(status)) wh = request(status === 'rejected' ? 'new' : 'enable', status === 'rejected' ? crypto.randomBytes(16).toString('hex') : null);
+      else if (action === 'disable' && status !== 'none') wh = { ...wh, enabled: false, status: 'off' };
+      else if (action === 'cancel' && status === 'pending') wh = { ...wh, enabled: false, status: 'off' };
+      else changed = false;
+      if (changed) {
         await d.collection('gyms').updateOne({ _id: gym._id }, { $set: { webhook: { ...wh, updatedAt: new Date() } } });
-        logAction(gym._id, null, 'webhook_' + action, req.gymUser, {});
+        logAction(gym._id, null, 'webhook_' + (action === 'get' ? 'request' : action), req.gymUser, {});
+        if (wh.status === 'pending') logActivity({ phoneNumber: gym.loginPhone, action: 'gym_webhook_request', mac: null, details: { gym: gym.name, kind: wh.requestKind }, success: true });
       }
       res.json({ success: true, ...(await webhookInfo(req, { ...gym, webhook: wh })) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  // Manager: pending Codewebhook requests, approve / reject.
+  app.post('/api/manager/gyms/webhook-requests', async (req, res) => {
+    if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+    try {
+      const d = await database();
+      const gyms = await d.collection('gyms').find({ 'webhook.status': 'pending' }).toArray();
+      res.json({ success: true, requests: gyms.map(g => ({ id: String(g._id), name: g.name, displayName: g.displayName || '', loginPhone: g.loginPhone,
+        kind: g.webhook.requestKind || 'new', requestedAt: g.webhook.requestedAt || null })) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/manager/gyms/webhook-decide', async (req, res) => {
+    if (!isAdmin(req.body)) return res.status(401).json({ success: false, error: 'unauthorized' });
+    try {
+      const id = oid(req.body.id); if (!id) return res.status(400).json({ success: false, error: 'bad_id' });
+      const d = await database();
+      const gym = await d.collection('gyms').findOne({ _id: id });
+      if (!gym || webhookStatus(gym.webhook) !== 'pending') return res.status(409).json({ success: false, error: 'אין בקשה ממתינה לחדר הכושר הזה' });
+      const ok = !!req.body.approve;
+      const wh = { ...gym.webhook, enabled: ok, status: ok ? 'approved' : 'rejected', decidedAt: new Date(), decidedBy: req.body.username };
+      await d.collection('gyms').updateOne({ _id: id }, { $set: { webhook: wh } });
+      logAction(id, null, ok ? 'webhook_approved' : 'webhook_rejected', 'מנהל תדאור', {});
+      logActivity({ phoneNumber: req.body.username, action: ok ? 'gym_webhook_approve' : 'gym_webhook_reject', mac: null, details: { gym: gym.name, kind: gym.webhook.requestKind }, success: true });
+      res.json({ success: true, status: wh.status });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
   // GET /gym/randomcode.html?k=KEY → plain text. Success: the code alone, e.g. "4821" (HTTP 200).
@@ -1722,7 +1765,7 @@ module.exports = function registerGym(app, deps) {
       if (!/^[a-f0-9]{32}$/.test(k)) return text(404, texts.webhookInvalid);
       const d = await database();
       const gym = await d.collection('gyms').findOne({ 'webhook.token': k, 'webhook.enabled': true });
-      if (!gym || gym.disabled) return text(404, texts.webhookInvalid);
+      if (!gym || gym.disabled || !webhookLive(gym.webhook)) return text(404, texts.webhookInvalid);
       const today = todayStr();
       const used = await d.collection('gym_guests').countDocuments({ gymId: gym._id, source: 'webhook', date: today });
       if (used >= WEBHOOK_DAILY_MAX) { dbg(gym._id, 'webhook_limit', { used }); return text(429, texts.webhookLimit); }

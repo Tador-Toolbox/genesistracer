@@ -336,19 +336,27 @@ async function webhookFlow() {
   let w;
   try { w = await api('/api/gym/webhook', { method: 'POST', body: { action: 'get', create: true } }); } catch (e) { return toast(e.message); }
   const render = (bg, close) => {
+    const when = (t) => (t ? fmtDT(t) : '');
+    const KIND = { new: 'קישור חדש', rotate: 'קישור חדש במקום הקודם', enable: 'הפעלה מחדש' };
+    let body;
+    if (w.status === 'approved' && w.enabled) body = `<input class="in" readonly dir="ltr" value="${esc(w.url)}" onclick="this.select()">
+        <p class="small" style="margin:0">היום נוצרו ${w.usedToday} מתוך ${w.dailyMax} קודים. מי שיש לו את הקישור יכול לקבל קוד, אז תנו אותו רק לחברת האפליקציה. הקודים מופיעים ברשימת האורחים, ואפשר לבטל שם קוד.</p>
+        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-close>סגירה</button><button class="btn" id="whOff">כיבוי הקישור</button><button class="btn" id="whNew">קישור חדש</button><button class="btn" id="whCopy">העתקה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(w.url)}" target="_blank" rel="noopener" id="whOpen" title="פותח את הקישור ויוצר קוד אמיתי">בדיקה (יוצר קוד)</a></div>`;
+    else if (w.status === 'pending') body = `<div class="note"><strong>ממתין לאישור תדאור</strong> · ${esc(KIND[w.requestKind] || '')}${w.requestedAt ? ' · נשלח ' + esc(when(w.requestedAt)) : ''}<br>${esc(tx('webhookPending', ''))}</div>
+        <div class="acts"><button class="btn" data-close>סגירה</button><button class="btn" id="whCancel">ביטול הבקשה</button></div>`;
+    else if (w.status === 'rejected') body = `<div class="note">${esc(tx('webhookRejected', ''))}</div>
+        <div class="acts"><button class="btn" data-close>סגירה</button><button class="btn primary" id="whOn">שליחת בקשה חדשה</button></div>`;
+    else body = `<p class="small" style="margin:0">הקישור כבוי. הפעלה מחדש צריכה אישור של תדאור.</p><div class="acts"><button class="btn" data-close>סגירה</button><button class="btn primary" id="whOn">בקשה להפעלה</button></div>`;
     bg.querySelector('.modal').innerHTML = `<h2>Codewebhook</h2>
       <p style="margin:0">קישור לחברת האפליקציה. כל קריאה לקישור יוצרת קוד חדש בן 4 ספרות לכל הדלתות, תקף מעכשיו עד 23:59 היום לכניסה אחת, ומחזירה את הקוד בלבד כטקסט, למשל: 4821</p>
-      ${w.enabled ? `<input class="in" readonly dir="ltr" value="${esc(w.url)}" onclick="this.select()">
-        <p class="small" style="margin:0">היום נוצרו ${w.usedToday} מתוך ${w.dailyMax} קודים. מי שיש לו את הקישור יכול לקבל קוד, אז תנו אותו רק לחברת האפליקציה. הקודים מופיעים ברשימת האורחים, ואפשר לבטל שם קוד.</p>
-        <div class="acts" style="flex-wrap:wrap"><button class="btn" data-close>סגירה</button><button class="btn" id="whOff">כיבוי הקישור</button><button class="btn" id="whNew">קישור חדש</button><button class="btn" id="whCopy">העתקה</button><a class="btn primary" style="display:inline-flex;align-items:center" href="${esc(w.url)}" target="_blank" rel="noopener" id="whOpen" title="פותח את הקישור ויוצר קוד אמיתי">בדיקה (יוצר קוד)</a></div>`
-      : `<p class="small" style="margin:0">הקישור כבוי.</p><div class="acts"><button class="btn" data-close>סגירה</button><button class="btn primary" id="whOn">הפעלת הקישור</button></div>`}`;
+      ${body}`;
     bg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { close(); loadGuestCard(); }));
     const act = (id, action, ask) => { const b = bg.querySelector(id); if (b) b.addEventListener('click', async () => {
       if (ask && !await confirmBox(ask, 'Codewebhook', true)) return;
       try { w = await api('/api/gym/webhook', { method: 'POST', body: { action } }); toast('עודכן'); } catch (e) { toast(e.message); }
       openModal('', render);
     }); };
-    act('#whOn', 'enable'); act('#whOff', 'disable', 'לכבות את הקישור? מי שינסה לפתוח אותו לא יקבל קוד.'); act('#whNew', 'rotate', 'ליצור קישור חדש? הקישור הקודם יפסיק לעבוד.');
+    act('#whOn', 'enable'); act('#whCancel', 'cancel'); act('#whOff', 'disable', 'לכבות את הקישור? מי שינסה לפתוח אותו לא יקבל קוד.'); act('#whNew', 'rotate', 'ליצור קישור חדש? הקישור הקודם יפסיק לעבוד מיד, והחדש יעבוד אחרי אישור תדאור.');
     const c = bg.querySelector('#whCopy'); if (c) c.addEventListener('click', async () => { try { await navigator.clipboard.writeText(w.url); toast('הקישור הועתק'); } catch (e) { toast('לא ניתן להעתיק'); } });
   };
   openModal('', render);
@@ -592,7 +600,7 @@ function monthsEndISO(start, months) {
 }
 
 // ---------- MEMBER CARD ----------
-const ACTION = { webhook_enable: 'Codewebhook הופעל', webhook_disable: 'Codewebhook כובה', webhook_rotate: 'Codewebhook קישור חדש', webhook_get: 'Codewebhook', display_name: 'שינוי השם ללקוחות', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
+const ACTION = { webhook_request: 'Codewebhook: נשלחה בקשה לתדאור', webhook_cancel: 'Codewebhook: הבקשה בוטלה', webhook_approved: 'Codewebhook: תדאור אישרו', webhook_rejected: 'Codewebhook: תדאור לא אישרו', webhook_enable: 'Codewebhook: בקשה להפעלה', webhook_disable: 'Codewebhook כובה', webhook_rotate: 'Codewebhook קישור חדש', webhook_get: 'Codewebhook', display_name: 'שינוי השם ללקוחות', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
 async function viewMember(id) {
   const j = await api('/api/gym/members/' + encodeURIComponent(id));
   const m = j.member, p = j.plan;
