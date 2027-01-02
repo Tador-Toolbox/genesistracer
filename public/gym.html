@@ -230,6 +230,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
   const btn = $('#lgBtn'); $('#lgErr').textContent = ''; btn.disabled = true; btn.textContent = 'מתחבר…';
   try {
     const j = await api('/api/gym/login', { method: 'POST', body: { phone: $('#lgPhone').value, password: $('#lgPass').value } });
+    resetEndAlert();
     TOKEN = j.token; try { localStorage.setItem('gymToken', TOKEN); } catch (e2) {}
     GYM = j.gym; startApp();
   } catch (err) { $('#lgErr').textContent = err.message; }
@@ -291,6 +292,7 @@ async function viewDashboard() {
     $('#dgHook') && $('#dgHook').addEventListener('click', webhookFlow);
     $('#dnEdit') && $('#dnEdit').addEventListener('click', displayNameFlow);
     loadGuestCard();
+    showEndAlert(j.endAlert);
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openDoor(b.dataset.open, b.dataset.label)));
   });
   const today = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -315,6 +317,31 @@ async function viewDashboard() {
           <p class="small" style="margin:10px 0 0">${esc(tx('dashGuestNote', ''))} <a href="#guests" style="text-decoration:underline">${esc(tx('dashGuestAll', 'לכל האורחים'))}</a></p></section>
       </div>
     </div>`;
+}
+// ---------- 🔔 membership-end popup (2.23.0): once per browser session per day, and again after each login ----------
+const fillTx = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined ? v[k] : m));
+const END_ALERT_KEY = 'gymEndAlertShown';
+function endAlertStamp() { return `${GYM ? GYM.id : ''}|${new Date().toLocaleDateString('en-CA')}`; }
+function resetEndAlert() { try { sessionStorage.removeItem(END_ALERT_KEY); } catch (e) {} }
+function endLeftText(n) {
+  if (n <= 0) return tx('endAlertToday', 'מסתיים היום');
+  if (n === 1) return tx('endAlertTomorrow', 'מסתיים מחר');
+  return fillTx(tx('endAlertInDays', 'מסתיים בעוד {n} ימים'), { n });
+}
+function showEndAlert(a) {
+  if (!a || !a.days || !a.members || !a.members.length) return;
+  try { if (sessionStorage.getItem(END_ALERT_KEY) === endAlertStamp()) return; sessionStorage.setItem(END_ALERT_KEY, endAlertStamp()); } catch (e) {}
+  if ($('#modalHost').firstElementChild) return; // another window is open; don't cover it
+  const MAX = 15, shown = a.members.slice(0, MAX);
+  const rows = shown.map(m => `<div class="list-row"><div><div class="name"><a href="#member/${m.id}" data-close>${esc(m.firstName)} ${esc(m.lastName)}</a></div>
+      <div class="small">${esc(fmtDate(m.endDate))} · <strong>${esc(endLeftText(m.daysLeft))}</strong>${m.phone ? ' · ' + telLink(m.phone) : ''}</div></div>
+      <button class="btn" data-earenew="${m.id}">${esc(tx('endAlertRenew', 'חידוש'))}</button></div>`).join('');
+  openModal(`<h2>🔔 ${esc(tx('endAlertTitle', 'מנויים שמסתיימים בקרוב'))}</h2>
+    <p style="margin:0 0 8px">${esc(fillTx(tx('endAlertIntro', '{count} מנויים מסתיימים בתוך {days} ימים:'), { count: a.members.length, days: a.days }))}</p>
+    <div style="max-height:50vh;overflow:auto">${rows}</div>
+    ${a.members.length > MAX ? `<p class="small" style="margin:8px 0 0">ועוד ${a.members.length - MAX}…</p>` : ''}
+    <div class="acts" style="flex-wrap:wrap"><a class="btn" href="#settings" data-close style="display:inline-flex;align-items:center">${esc(tx('endAlertSetting', 'התראה לפני סיום מנוי'))}: ${a.days}</a><a class="btn" href="#members" data-close style="display:inline-flex;align-items:center">${esc(tx('endAlertMembers', 'לרשימת המנויים'))}</a><button class="btn primary" data-close>${esc(tx('endAlertClose', 'הבנתי'))}</button></div>`,
+  (bg, close) => bg.querySelectorAll('[data-earenew]').forEach(b => b.addEventListener('click', () => { close(); renewFlow(b.dataset.earenew); })));
 }
 // ---------- ✏️ the name customers see in WhatsApp messages and on the signup / photo pages ----------
 function displayNameFlow() {
@@ -600,7 +627,7 @@ function monthsEndISO(start, months) {
 }
 
 // ---------- MEMBER CARD ----------
-const ACTION = { webhook_request: 'Codewebhook: נשלחה בקשה לתדאור', webhook_cancel: 'Codewebhook: הבקשה בוטלה', webhook_approved: 'Codewebhook: תדאור אישרו', webhook_rejected: 'Codewebhook: תדאור לא אישרו', webhook_enable: 'Codewebhook: בקשה להפעלה', webhook_disable: 'Codewebhook כובה', webhook_rotate: 'Codewebhook קישור חדש', webhook_get: 'Codewebhook', display_name: 'שינוי השם ללקוחות', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
+const ACTION = { webhook_request: 'Codewebhook: נשלחה בקשה לתדאור', webhook_cancel: 'Codewebhook: הבקשה בוטלה', webhook_approved: 'Codewebhook: תדאור אישרו', webhook_rejected: 'Codewebhook: תדאור לא אישרו', webhook_enable: 'Codewebhook: בקשה להפעלה', webhook_disable: 'Codewebhook כובה', webhook_rotate: 'Codewebhook קישור חדש', webhook_get: 'Codewebhook', display_name: 'שינוי השם ללקוחות', end_alert_days: 'שינוי ימי התראה לפני סיום מנוי', guest_face: 'אורח צילם את עצמו', self_signup: 'נרשם בעצמו דרך קישור', enroll_link: 'נשלח קישור לצילום', self_enroll: 'המנוי צילם את עצמו', guest_create: 'כניסת אורח', guest_cancel: 'ביטול אורח', door_open: 'פתיחת דלת', link_face: 'שויכו פנים מהפנל', panel_sync: 'עדכון פנל', member_create: 'נוצר', member_update: 'עודכן', member_renew: 'חודש', member_freeze: 'הוקפא', member_unfreeze: 'הופשר', member_photo: 'הועלתה תמונה', push_face: 'נשלח לפנל', member_delete: 'נמחק' };
 async function viewMember(id) {
   const j = await api('/api/gym/members/' + encodeURIComponent(id));
   const m = j.member, p = j.plan;
@@ -1046,8 +1073,23 @@ async function viewSettings() {
     try { const r = await api('/api/gym/doors/status'); r.doors.forEach(d => { const el = document.querySelector(`[data-door="${d.mac}"]`); if (el) { el.textContent = d.online ? 'הפנל מחובר' : 'הפנל לא מחובר'; el.style.color = d.online ? '#0B5C3B' : '#8F0A1A'; } }); } catch (e) { toast(e.message); }
     b.disabled = false; b.textContent = 'בדיקת חיבור';
   }));
+  let ea = { days: 3 };
+  try { ea = await api('/api/gym/end-alert'); } catch (e) {}
+  const prevAfter = afterRender;
+  after(() => {
+    prevAfter && prevAfter();
+    $('#eaSave').addEventListener('click', async () => {
+      const b = $('#eaSave'); $('#eaErr').textContent = ''; b.disabled = true;
+      try { const r = await api('/api/gym/end-alert-days', { method: 'POST', body: { days: $('#eaDays').value } }); $('#eaDays').value = r.days; resetEndAlert(); toast('נשמר'); }
+      catch (e) { $('#eaErr').textContent = e.message; }
+      b.disabled = false;
+    });
+  });
   return header('הגדרות', esc(GYM ? GYM.name : ''))
-    + `<div class="row"><section class="card" style="flex:1 1 320px"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="stDoorCheck">בדיקת חיבור</button></div>
+    + `<section class="card" style="margin-bottom:20px"><h2 style="margin-bottom:8px">🔔 ${esc(tx('endAlertSetting', 'התראה לפני סיום מנוי'))}</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input class="in" id="eaDays" type="number" min="0" max="60" inputmode="numeric" value="${ea.days}" style="width:90px" aria-label="ימים"> <span>ימים</span> <button class="btn primary" id="eaSave">שמירה</button></div>
+      <p class="small" style="margin:8px 0 0">${esc(tx('endAlertSettingHint', 'כמה ימים לפני סיום המנוי תקפוץ התראה כשנכנסים לפורטל. 0 = בלי התראה.'))}</p><div class="err" id="eaErr" role="alert"></div></section>
+    <div class="row"><section class="card" style="flex:1 1 320px"><div class="sec-head"><h2>דלתות</h2><button class="btn" id="stDoorCheck">בדיקת חיבור</button></div>
       ${doors.map(d => `<div class="list-row"><div><div class="name">${esc(d.label)}</div><div class="small"><span dir="ltr">${esc(d.mac)}</span> · ${d.direction === 'out' ? 'דלת יציאה' : 'דלת כניסה'}</div></div><div class="small" data-door="${esc(d.mac)}">לא נבדק</div></div>`).join('') || '<div class="small">לא הוגדרו דלתות.</div>'}
       <p class="small" style="margin:12px 0 0">הוספת דלת או שינוי סיסמה נעשים דרך תדאור.</p></section>
       <section class="card" style="flex:2 1 420px;min-width:0"><h2 style="margin-bottom:8px">פעולות צוות אחרונות</h2>
@@ -1062,6 +1104,7 @@ async function viewSettings() {
     history.replaceState(null, '', location.pathname + '#dashboard');
     try {
       const j = await api('/api/gym/sso', { method: 'POST', body: { code: sso } });
+      resetEndAlert();
       TOKEN = j.token; try { localStorage.setItem('gymToken', TOKEN); } catch (e2) {}
       GYM = j.gym; return startApp();
     } catch (e) { TOKEN = null; showLogin(); $('#lgErr').textContent = e.message; return; }

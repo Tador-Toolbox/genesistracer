@@ -244,6 +244,40 @@ module.exports = function registerGym(app, deps) {
     res.json({ success: true, gym: { id: String(req.gym._id), name: req.gym.name, displayName: req.gym.displayName || '', panels: req.gym.panels || [] } });
   });
 
+  // ==================== MEMBERSHIP-END POPUP (2.23.0) ====================
+  // Per gym: gyms.endAlertDays (0–60, default 3, 0 = off). Members whose membership ends from today
+  // up to today + N days (not frozen, entries not used up). Example: N=3 on Jan 2 → ends Jan 2..Jan 5.
+  const END_ALERT_DEFAULT = 3;
+  const endAlertDaysOf = (g) => { const n = parseInt(g && g.endAlertDays, 10); return Number.isFinite(n) && n >= 0 && n <= 60 ? n : END_ALERT_DEFAULT; };
+  function endAlertFor(gym, members) {
+    const days = endAlertDaysOf(gym);
+    if (!days) return { days, members: [] };
+    const today = todayStr(), last = addDays(today, days);
+    const list = members.filter(m => !m.frozen && m.endDate && m.endDate >= today && m.endDate <= last
+      && !(m.entriesLeft !== undefined && m.entriesLeft !== null && m.entriesLeft <= 0))
+      .sort((a, b) => a.endDate.localeCompare(b.endDate) || String(a.firstName || '').localeCompare(String(b.firstName || '')))
+      .map(m => ({ id: String(m._id), firstName: m.firstName || '', lastName: m.lastName || '', phone: m.phone || '', endDate: m.endDate,
+        daysLeft: Math.round((Date.parse(m.endDate) - Date.parse(today)) / 86400000) }));
+    return { days, members: list };
+  }
+  app.get('/api/gym/end-alert', gymAuth, async (req, res) => {
+    try {
+      const d = await database();
+      const members = await d.collection('gym_members').find({ gymId: req.gym._id }).toArray();
+      res.json({ success: true, ...endAlertFor(req.gym, members) });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+  app.post('/api/gym/end-alert-days', gymAuth, async (req, res) => {
+    try {
+      const n = parseInt(req.body.days, 10);
+      if (!(Number.isFinite(n) && n >= 0 && n <= 60)) return res.status(400).json({ success: false, error: 'מספר ימים בין 0 ל-60' });
+      const d = await database();
+      await d.collection('gyms').updateOne({ _id: req.gym._id }, { $set: { endAlertDays: n } });
+      logAction(req.gym._id, null, 'end_alert_days', req.gymUser, { days: n });
+      res.json({ success: true, days: n });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+
   // ==================== DASHBOARD ====================
   app.get('/api/gym/dashboard', gymAuth, async (req, res) => {
     try {
@@ -277,6 +311,7 @@ module.exports = function registerGym(app, deps) {
         expiring, recent: recent.map(publicEntry), lastSync, occupancy: await occupancy(gymId),
         hasExitDoor: (req.gym.panels || []).some(p => p.direction === 'out'),
         panels: req.gym.panels || [],
+        endAlert: endAlertFor(req.gym, members),
       });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
   });
@@ -1198,6 +1233,17 @@ module.exports = function registerGym(app, deps) {
     dashGuestNote: 'קוד חד פעמי לאורח או לאימון ניסיון. הקוד עובד רק בתאריך ובשעות שנבחרו.',
     dashGuestEmpty: 'אין קודי אורח פעילים כרגע.',
     dashGuestAll: 'לכל האורחים',
+    // Membership-end popup when the gym manager opens the dashboard (2.23.0). Placeholders: {count} {days} {n}.
+    endAlertTitle: 'מנויים שמסתיימים בקרוב',
+    endAlertIntro: '{count} מנויים מסתיימים בתוך {days} ימים:',
+    endAlertToday: 'מסתיים היום',
+    endAlertTomorrow: 'מסתיים מחר',
+    endAlertInDays: 'מסתיים בעוד {n} ימים',
+    endAlertRenew: 'חידוש',
+    endAlertMembers: 'לרשימת המנויים',
+    endAlertClose: 'הבנתי',
+    endAlertSetting: 'התראה לפני סיום מנוי',
+    endAlertSettingHint: 'כמה ימים לפני סיום המנוי תקפוץ התראה כשנכנסים לפורטל. 0 = בלי התראה.',
     codesNav: 'קודי כניסה לקודן',
     codesTitle: 'קודי כניסה לקודן',
     codesIntro: 'קודים קבועים לכל הדלתות, למשל לצוות או לניקיון. מקלידים אותם בקודן של הדלת.',
